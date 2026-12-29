@@ -311,9 +311,8 @@ public class MainActivity extends Activity {
             DownloadManager dm = getSystemService(DownloadManager.class);
             try (Cursor d = dm.query(new DownloadManager.Query().setFilterById(update))) {
                 int how = d != null && d.moveToFirst() ? d.getInt(d.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) : 0; // 0: stopped by hand
-                if (how == DownloadManager.STATUS_FAILED) notDownloaded();
-                else if (how == DownloadManager.STATUS_SUCCESSFUL) start(new Intent(Intent.ACTION_VIEW).setDataAndType(dm.getUriForDownloadedFile(update), "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                Intent ask = new Intent(Intent.ACTION_VIEW).setDataAndType(dm.getUriForDownloadedFile(update), "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (how == DownloadManager.STATUS_FAILED || how == DownloadManager.STATUS_SUCCESSFUL && !start(ask)) notDownloaded();
             }
         }
     };
