@@ -1,6 +1,6 @@
 // The shell: puts a screen on the page, handles every tap, sets the alerts, and talks to the phone.
 import { D, N, EXE, PANEL, api, backup, joinSync, link, load, pcUrl, peek, place, read, readBackup, restore, save, say, startSync, stopSync, upgrade, wakeSync, write } from './store.js';
-import { amount, between, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
+import { amount, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
 import { CITIES, PATHS } from './data.js';
 import { T, isAr, clockText, dateText, mmss, timeOf } from './i18n.js';
 import * as gwen from './gwen.js';
@@ -117,6 +117,7 @@ function sure(text, yes) {
 const buzz = ms => { if (N && navigator.vibrate) navigator.vibrate(ms); };
 
 // ── Taps ──
+const toAdd = () => document.querySelector('.add input')?.focus();
 function addTyped(habit) {
   if (!ui.typed.trim()) return;
   const p = parse(ui.typed, new Date(), place() && S.pray);
@@ -282,7 +283,7 @@ document.addEventListener('keydown', e => {
   if (typing || e.ctrlKey || e.metaKey || e.altKey || locked || route()[0]) return;
   const t = lanes(D)[e.key - 1];
   if (t) act.tick(t.id, today());
-  else if (e.key === '/') { e.preventDefault(); document.querySelector('.add input').focus(); }
+  else if (e.key === '/') { e.preventDefault(); toAdd(); }
 });
 
 // ── Alerts ──
@@ -308,7 +309,7 @@ function armNow() {
 function widget() {
   const day = today(), here = place();
   return {
-    day, ar: isAr(), rest: T('Rest'), empty: T('No habits yet'), more: T('{0} more'),
+    day, ar: isAr(), rest: T('Rest'), empty: T('No habits yet'), more: T('{0} more', '{0}'),
     lanes: lanes(D).map(t => ({ id: t.id, name: t.name, days: t.days, done: did(t, day) ? (tickedAt(D, t, day) ? clockText(timeOf(tickedAt(D, t, day)), true) : '✓') : '', share: share(t, day), count: !!t.count && !t.steps })),
     names: Array.from({ length: 7 }, (_, i) => dateText(plus('2026-01-04', i), { weekday: 'long' })),
     prayers: here ? Array.from({ length: 30 }, (_, i) => plus(day, i)).flatMap(d => prayers(d, here.lat, here.lon).map(p => [new Date(d + 'T00:00:00').setMinutes(p.min), `${T(p.name)} ${clockText(p.min)}`])) : [],
@@ -357,6 +358,7 @@ window.dt = {
   open(to) { if (to === '#/') tab(to); else if (location.hash !== to) go(to); },
   back() { if (ask.open) { ask.close(); return true; } if (!depth) return false; history.back(); return true; },
   wake() { this.open('#/gwen'); gwen.converse(true); },
+  add() { if (depth) { addEventListener('popstate', toAdd, { once: true }); tab('#/'); } else toAdd(); },
   perm(ok) { const then = asked; asked = null; if (ok && then) then(); draw(); arm(); },
   hey: () => draw(),
   steps(s) {
@@ -371,7 +373,7 @@ window.dt = {
   update: (state, msg) => say({ downloading: T('Downloading the update'), installing: T('Installing'), allow: T('Allow DayTrack to install updates, then tap Update again.') }[state] || msg || T('The update did not work.')),
   speech() {}, spoken() {},
 };
-window.dtPanelShow = () => { load(); render(); document.querySelector('.add input')?.focus(); }; // the exe shows its small window
+window.dtPanelShow = () => { load(); render(); toAdd(); }; // the exe shows its small window
 
 // ── Lock ──
 let locked = false, away = 0, afterUnlock = null;
@@ -425,10 +427,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 
 // ── Start ──
 document.documentElement.lang = isAr() ? 'ar' : 'en'; document.documentElement.dir = isAr() ? 'rtl' : 'ltr';
-document.documentElement.dataset.look = read('dt_look', 'auto');
+document.documentElement.dataset.look = S.look();
 load(); upgrade(); arrive(); walk.resume();
 if (lockOn()) { locked = true; unlock(); }
 render(); server(); resume(); pcState();
 if (/[?&]talk=1/.test(location.search)) gwen.converse(true);
-if (PANEL) document.querySelector('.add input')?.focus();
+if (PANEL || /[?&]add=1/.test(location.search)) toAdd();
 if (!N && !EXE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

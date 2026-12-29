@@ -73,7 +73,7 @@ async function pullKit() {
   const r = await api('gwen', { body: { key: cfg().key, kit: true }, ms: 10000 }), j = r.ok ? await r.json() : {};
   if (j.apiKey) { kit = { apiKey: j.apiKey, system: j.system || PERSONA, at: Date.now() }; write('dt_gwen_kit', kit); }
 }
-export async function pcAlive() {
+async function pcAlive() {
   if (!EXE && !pcUrl()) return false;
   try { return (await request(bridge() + '/daytrack/ping', null, 4000)).ok; } catch (e) { return false; }
 }

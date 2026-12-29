@@ -1,6 +1,6 @@
 // What every screen looks like. Each function returns the HTML of a page; app.js puts it on screen and handles the taps.
 import { D, N, EXE, link, pcUrl, place, read } from './store.js';
-import { PRAYERS, STAT_BASE, amount, bars, between, boss, bossHours, bossXP, cleanRun, did, dow, isOn, lanes, levelOf, mins, nextPrayer, parse, pathOf, plus, prayers, score, share, statsOf, tickedAt, todos, walkSums, xpAt, ymd } from './core.js';
+import { STAT_BASE, amount, bars, between, boss, bossHours, bossXP, cleanRun, did, dow, isOn, lanes, levelOf, nextPrayer, parse, pathOf, plus, prayers, score, share, statsOf, tickedAt, todos, walkSums, xpAt, ymd } from './core.js';
 import { BODY_STATS, CITIES, PATHS, STATS } from './data.js';
 import { T, isAr, clockText, dateText, dayText, hourText, mmss, num, spanText, timeOf } from './i18n.js';
 import { BACK, FRONT } from './body.js';
@@ -53,7 +53,7 @@ function when(t, day, headed) {
   const time = t.reminder && t.reminder.type === 'time' ? clockText(t.reminder.time) : '';
   return headed && !(t.date < day) ? time : !t.date || t.date === day ? time || (t.date ? T('Today') : '') : list([dayText(t.date), time].filter(Boolean));
 }
-export const todoRow = (t, day, headed) => h`<div class="todo" data-k="${t.id}"><button class="box" data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(t.done.length)}" aria-label="${t.name}"><i>${t.done.length > 0 && ICON.check}</i></button><a href="#/todo/${encodeURIComponent(t.id)}">${t.name}</a><span${t.date && t.date < day && !t.done.length && h` class="late"`}>${when(t, day, headed)}</span></div>`;
+const todoRow = (t, day, headed) => h`<div class="todo" data-k="${t.id}"><button class="box" data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(t.done.length)}" aria-label="${t.name}"><i>${t.done.length > 0 && ICON.check}</i></button><a href="#/todo/${encodeURIComponent(t.id)}">${t.name}</a><span${t.date && t.date < day && !t.done.length && h` class="late"`}>${when(t, day, headed)}</span></div>`;
 // Late ones first, then today by time, then the ones with no day, then what's coming
 function openTodos(day) {
   const key = t => (!t.date ? day + '~' : t.date < day ? '0' + t.date : t.date + ' ') + (t.reminder && t.reminder.time || '99');
@@ -108,7 +108,7 @@ const group = (title, body, note) => h`<section data-k="${title}"><h2>${title}</
 const EVERY = [30, 60, 90, 120, 180, 240, 360, 480];
 const remindText = r => !r ? T('Off') : r.type === 'interval' ? T('Every {0}', spanText(r.h * 60 + +r.m)) : clockText(r.time);
 const statNames = t => Object.keys(statsOf(t)).sort((a, b) => statsOf(t)[b] - statsOf(t)[a]).map(k => T(STATS.find(s => s[0] === k)[1]));
-export const nextStep = p => p.steps[((D.player.skills || {})[p.id]?.at || []).length];
+const nextStep = p => p.steps[((D.player.skills || {})[p.id]?.at || []).length];
 
 export function habitPage(t) {
   const day = today(), i = lanes(D).indexOf(t), week = plus(day, -dow(day)), wd = range(7).map(k => plus(week, k)), r = t.reminder, path = pathOf(t), next = path && nextStep(path), picked = ui.day, n = amount(t, picked), w = statsOf(t);
@@ -133,7 +133,7 @@ ${fold(T('Delete habit'), '', h`<p class="hint">${T('Its days go too. The XP it 
 const BEFORE = [0, 10, 30, 60, 1440];
 export function todoPage(t) {
   const r = t.reminder, before = r && +r.before || 0;
-  return page('todo', { back: ['', T('Today')], title: t.name }, h`<section class="rows">
+  return page('edit', { back: ['', T('Today')], title: t.name }, h`<section class="rows">
 ${input(T('Name'), 'name', t.name, 'text', h` data-id="${t.id}" maxlength="80" autocomplete="off"`)}
 ${input(T('Day'), 'date', t.date || '', 'date', h` data-id="${t.id}"`)}
 ${input(T('Time'), 'remindAt', r && r.type === 'time' ? r.time : '', 'time', h` data-id="${t.id}"`)}
@@ -213,14 +213,15 @@ ${talk.voice ? h`<div class="say voice" data-k="voice"><p aria-live="polite">${t
 }
 
 // ── Settings ──
-export function syncText() {
+export const look = () => localStorage.getItem('dt_look') || 'auto';
+function syncText() {
   if (!link.code) return T('Not connected');
   if (link.failed) return EXE ? T('Not saved yet') : T('Not answering');
   const m = Math.floor((Date.now() - link.at) / 6e4);
   return !link.at ? T('Connecting') : m < 1 ? T('Synced just now') : m < 60 ? T('Synced {0} min ago', m) : m < 1440 ? T('Synced {0} h ago', Math.floor(m / 60)) : T('Synced {0}', dayText(ymd(new Date(link.at))));
 }
 export function settingsPage() {
-  const alerts = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, quiet = { from: '23:00', to: '07:00', ...read('dt_quiet', {}) }, prayer = read('dt_prayer', {}), hours = bossHours(D.player), here = place(), look = read('dt_look', 'auto'), cfg = gwen.cfg(), pc = ui.pc;
+  const alerts = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, quiet = { from: '23:00', to: '07:00', ...read('dt_quiet', {}) }, prayer = read('dt_prayer', {}), hours = bossHours(D.player), here = place(), cfg = gwen.cfg(), pc = ui.pc;
   const ring = N ? N.notifOn() : 'Notification' in window && Notification.permission === 'granted', city = here && CITIES.find(c => Math.abs(c[1] - here.lat) < .02 && Math.abs(c[2] - here.lon) < .02);
   return page('settings', { back: ['level', T('Level')], tab: wide() && 'settings', title: T('Settings') }, h`
 ${group(N ? T('Alerts from this phone') : T('Alerts on this computer'), h`${!ring && ('Notification' in window || N) && tap(T('Alerts are blocked'), T('Turn on'), 'askNotif')}
@@ -231,7 +232,7 @@ ${pick(T('Prayer city'), 'city', city ? city[0] : here ? 'here' : '', [...(here 
 ${fold(T('Reminders every few hours'), T('{0} to {1}', hourText(quiet.to), hourText(quiet.from)), h`<p class="hint">${T('They only ring between these times.')}</p>${input(T('From'), 'quietTo', quiet.to, 'time')}${input(T('Until'), 'quietFrom', quiet.from, 'time')}`)}
 ${fold(T('Boss hours'), hours.on ? T('{0} to {1}', hourText(hours.from), hourText(hours.to)) : T('Off'), h`<p class="hint">${T('One boss a day comes at a surprise time in these hours.')}</p>${flip(T('Daily boss'), hours.on, 'bossOn')}${hours.on && h`${input(T('From'), 'bossFrom', hours.from, 'time')}${input(T('Until'), 'bossTo', hours.to, 'time')}`}`)}
 ${ring && tap(T('Send a test alert'), T('Try it'), 'testAlert')}`, !N && T('They pop up while DayTrack is open. Your phone rings by itself.'))}
-${group(T('Look'), h`<div class="seg" role="group" aria-label="${T('Look')}">${[['auto', T('Auto')], ['light', T('Light')], ['dark', T('Dark')]].map(([k, name]) => h`<button data-do="look" data-v="${k}" aria-pressed="${yn(look === k)}">${name}</button>`)}</div>${pick(T('Language'), 'lang', isAr() ? 'ar' : 'en', [['en', 'English'], ['ar', 'العربية']])}`)}
+${group(T('Look'), h`<div class="seg" role="group" aria-label="${T('Look')}">${[['auto', T('Auto')], ['light', T('Light')], ['dark', T('Dark')]].map(([k, name]) => h`<button data-do="look" data-v="${k}" aria-pressed="${yn(look() === k)}">${name}</button>`)}</div>${pick(T('Language'), 'lang', isAr() ? 'ar' : 'en', [['en', 'English'], ['ar', 'العربية']])}`)}
 ${group('Gwen', h`${N && flip('Hey Gwen', N.heyGwenOn(), 'hey')}${!EXE && fold(T('Claude key'), gwen.hasKit() ? T('Saved') : T('None'), h`<p class="hint">${T('With a key from console.anthropic.com she answers when your PC is off. It stays on this device.')}</p><form class="field" data-send="claudeKey"><label><span class="sr">${T('Claude key')}</span><input name="key" type="password" placeholder="sk-ant-…" autocomplete="off"></label><button class="icon" aria-label="${T('Save')}">${ICON.check}</button></form>`)}${fold(T('Clear the chat'), '', h`<p class="hint">${T('This deletes the messages on this device.')}</p><button class="btn warn" data-do="clearChat">${T('Clear the chat')}</button>`)}`)}
 ${group(T('Your data'), h`${fold(EXE ? T('Your phone') : T('Your PC'), syncText(), h`${!EXE && input(T('PC address'), 'pc', cfg.pc, 'url', h` placeholder="https://…" autocapitalize="off" spellcheck="false"`)}${input(T('Gwen\'s key'), 'gwenKey', cfg.key, 'password', h` autocomplete="off"`)}
 ${link.code ? h`<div class="btns"><button class="btn" data-do="syncNow">${T('Sync now')}</button><button class="btn" data-do="copyCode">${T('Copy the sync code')}</button><button class="btn" data-do="stopSync">${T('Stop syncing')}</button></div>` : h`<p class="hint">${T('Paste the sync code from your other device, or start with this one.')}</p><form class="field" data-send="join"><label><span class="sr">${T('Sync code')}</span><input name="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Sync code')}"></label><button class="icon" aria-label="${T('Connect')}">${ICON.check}</button></form><button class="btn" data-do="startSync">${T('Start here')}</button>`}

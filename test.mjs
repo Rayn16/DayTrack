@@ -109,3 +109,9 @@ test('every sentence has its Arabic', async () => {
   assert.deepEqual(Object.keys(AR).filter(s => !all.has(s)), [], 'no longer used');
   for (const s in AR) assert.deepEqual([...AR[s].matchAll(/\{\d\}/g)].map(String).sort(), [...s.matchAll(/\{\d\}/g)].map(String).sort(), s);
 });
+
+test('the offline copy has every file', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), sw = readFileSync('web/sw.js', 'utf8');
+  const files = readdirSync('web', { recursive: true }).filter(f => /\.\w+$/.test(f) && !['index.html', 'sw.js'].includes(f));
+  assert.deepEqual(files.filter(f => !sw.includes(f.replace(/^fonts\W|\.woff2$/g, ''))), []);
+});

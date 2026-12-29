@@ -31,10 +31,12 @@
 * { box-sizing: border-box; margin: 0; }
 body { font: 400 17px/24px Barlow, Arabic, system-ui, sans-serif; color: var(--ink); overflow-wrap: anywhere; }
 #app { display: flex; flex-direction: column; min-height: 100dvh; }
-main { flex: 1; outline: none; }
+main { flex: 1; }
 button, input, select, textarea { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; }
 button { cursor: pointer; text-align: start; touch-action: manipulation; }
 button:disabled { cursor: default; }
+input[type=number] { appearance: textfield; }
+::-webkit-inner-spin-button { appearance: none; }
 a { color: inherit; text-decoration: none; }
 i { font-style: normal; }
 svg { display: block; flex: none; }
@@ -42,11 +44,16 @@ b, h1, h2 { font-weight: 600; }
 h1 { font: 600 38px/38px var(--tall); }
 h2 { font-size: 20px; line-height: 26px; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
+main:focus-visible { outline: none; } /* it only gets the focus so a screen reader starts at the top */
 ::placeholder { color: var(--sub); opacity: 1; }
 ::selection { background: var(--track); color: #fff; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .hint { font-size: 15px; line-height: 20px; color: var(--sub); }
 .icon { display: grid; place-items: center; width: 48px; height: 48px; flex: none; }
+
+/* What you typed can be in the other language: it reads in its own direction but stays on the page's side */
+.name > span, .todo a, .chat p, .title h1, .lane.head h1 { unicode-bidi: plaintext; text-align: left; }
+[dir=rtl] :is(.name > span, .todo a, .chat p, .title h1, .lane.head h1) { text-align: right; }
 
 /* ── Top and bottom of a screen ── */
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; padding: 18px 16px 14px; }
@@ -66,8 +73,8 @@ nav a[aria-current] { font-weight: 600; color: var(--ink); }
 .track > p { padding: 24px 16px; font-size: 18px; line-height: 26px; font-weight: 500; border-top: 2px solid #fff; }
 .lane { display: flex; align-items: center; min-height: 54px; border-top: 2px solid #fff; padding-inline-start: 14px; }
 .lane .n { width: 22px; flex: none; font: 600 22px/1 var(--tall); }
-.lane .name { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500; }
-.lane .name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane .name { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 10px; padding-inline-end: 8px; font-size: 18px; font-weight: 500; }
+.lane .name > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 21px; }
 .lane .name small { flex: none; font: 500 19px/1 var(--tall); font-variant-numeric: tabular-nums; }
 .run { display: grid; grid-template-columns: repeat(7, 16px) 12px; align-items: center; align-self: stretch; }
 .run i { grid-row: 1; height: 10px; background: #fff; }
@@ -81,10 +88,10 @@ nav a[aria-current] { font-weight: 600; color: var(--ink); }
 .scale { display: flex; justify-content: flex-end; padding-bottom: 4px; font-size: 13px; line-height: 16px; color: var(--sub); }
 .scale span { width: 16px; text-align: center; }
 .scale b { width: 88px; text-align: center; color: var(--ink); }
-.entry { display: flex; align-items: center; gap: 12px; min-height: 54px; padding-inline: 36px 0; background: #fff; color: #191514; }
-.entry label { width: 96px; }
+.entry { display: flex; align-items: center; gap: 8px; min-height: 54px; padding-inline: 14px 0; background: #fff; color: #191514; }
+.entry label { width: 80px; }
 .entry input { width: 100%; height: 44px; padding-inline: 8px; font: 600 24px/1 var(--tall); border-bottom: 2px solid var(--track); }
-.entry span { flex: 1; }
+.entry > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry button { min-height: 54px; padding-inline: 6px; font-weight: 600; }
 .entry button:last-child { padding-inline-end: 16px; color: var(--track); }
 .boss.lane { min-height: 56px; border: 0; background: var(--ink); color: var(--page); }
@@ -127,7 +134,7 @@ nav a[aria-current] { font-weight: 600; color: var(--ink); }
 .lane.head h1 { flex: 1; min-width: 0; padding-block: 8px; }
 .lane.head .cell { width: 88px; }
 .lane.head .cell b { font-size: 26px; }
-.w { display: grid; grid-template-columns: 62px repeat(7, 34px) 1fr; align-items: center; height: 26px; border-top: 1px solid var(--thin); padding-inline: 16px; font-size: 13px; }
+.w { display: grid; grid-template-columns: 62px repeat(7, minmax(0, 34px)) minmax(18px, 1fr); align-items: center; height: 26px; border-top: 1px solid var(--thin); padding-inline: 16px; font-size: 13px; }
 .w.names { border-top: 2px solid #fff; text-align: center; }
 .w button { height: 100%; display: grid; align-items: center; }
 .w i { height: 10px; }
@@ -195,7 +202,7 @@ details.row { display: block; }
 .mind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; margin-top: 14px; }
 .paths .lane, .path a.lane { min-height: 60px; padding-inline: 16px; }
 .paths .name, .path .name { display: block; align-self: center; font-size: 17px; line-height: 22px; padding-block: 8px; }
-.paths .name span, .path .name span { display: block; white-space: normal; }
+.paths .name span, .path .name span { display: block; line-height: inherit; }
 .paths .name small, .path .name small { font: 400 15px/20px Barlow, Arabic, sans-serif; }
 .steps { display: flex; padding-inline-start: 12px; }
 .steps i { width: 14px; height: 10px; border: 1px solid var(--thin); }
@@ -238,6 +245,7 @@ main.boss { display: flex; flex-direction: column; min-height: 100dvh; padding-b
 main.boss > p { padding: 48px 24px 0; font-size: 20px; line-height: 26px; font-weight: 500; }
 main.boss h1 { padding: 4px 24px 0; font-size: 64px; line-height: 60px; text-wrap: balance; }
 main.boss h1.long { font-size: 46px; line-height: 46px; }
+[dir=rtl] main.boss h1 { font-size: 44px; line-height: 62px; }
 .clock { flex: 1; display: grid; place-items: center; min-height: 200px; margin: 32px 0; background: #ab3722; }
 .clock b { font: 600 min(178px, 46vw)/1 var(--tall); font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: #fff; }
 main.boss .btn { width: auto; margin-inline: 16px; background: #fff; color: #191514; }
@@ -287,7 +295,7 @@ dialog .btns { justify-content: flex-end; margin-top: 20px; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; }
   .prayers { gap: 28px; padding: 0; margin-inline: auto; }
   .prayers b { font-size: 22px; }
-  main:is(.habit, .todo, .path, .walk, .walks, .gwen, .settings, .clean) { width: 100%; max-width: 760px; margin-inline: auto; }
+  main:is(.habit, .edit, .path, .walk, .walks, .gwen, .settings, .clean) { width: 100%; max-width: 760px; margin-inline: auto; }
 
   .today .scale { padding-inline-start: 212px; }
   .today .scale span { flex: 1; width: auto; text-align: start; }
@@ -303,6 +311,7 @@ dialog .btns { justify-content: flex-end; margin-top: 20px; }
   .today .cell { width: 140px; }
   .today .cell b { font-size: 24px; }
   .today .entry { padding-inline-start: 62px; }
+  .today .entry > span { flex: none; }
   .todos { padding: 20px 32px 24px; }
   .today .list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px 48px; margin-bottom: 20px; }
   .today .list h2 { margin-bottom: 4px; }
@@ -319,10 +328,12 @@ dialog .btns { justify-content: flex-end; margin-top: 20px; }
   .settings > section { break-inside: avoid; padding: 0 0 28px; }
   .settings > .head { column-span: all; }
   .head { padding: 0 0 20px; }
-  :is(.path, .clean, .gwen, .todo, .walks) > .head { padding-inline: 16px; }
+  :is(.path, .clean, .gwen, .edit, .walks) > .head { padding-inline: 16px; }
   .say { bottom: 24px; box-shadow: 0 24px 0 var(--page); }
   .gwen .chat { padding-top: 24px; }
+  .her .track { margin-inline: 0; }
   main.boss h1 { font-size: 88px; line-height: 84px; }
+  main.boss .btn { width: 560px; align-self: center; }
   .clock b { font-size: 240px; }
   #say { bottom: 24px; }
 }
