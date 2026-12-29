@@ -57,6 +57,7 @@ test('counts', () => {
   C.setAmount(D, t, d, 5); assert.deepEqual([C.share(t, d), C.did(t, d), C.score(D, d).xp], [.5, false, 10]);
   C.setAmount(D, t, d, 12); assert.deepEqual([C.amount(t, d), C.did(t, d), C.score(D, d).xp], [12, true, 50]);
   C.setAmount(D, t, d, 3); assert.deepEqual([C.amount(t, d), C.did(t, d), D.completedDays.length], [3, false, 0]);
+  C.setAmount(D, t, d, 2.5); assert.equal(C.amount(t, d), 2.5);
 });
 
 test('deleting a habit keeps its XP', () => {

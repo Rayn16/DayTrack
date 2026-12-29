@@ -73,7 +73,7 @@ export function tick(D, t, day, yes, now = Date.now()) {
   settle(D, day);
 }
 export function setAmount(D, t, day, n, now = Date.now()) {
-  n = Math.max(0, Math.round(n) || 0);
+  n = Math.max(0, Math.round(n * 100) / 100 || 0);
   if (n >= t.count.target) { t.counts = { ...t.counts, [day]: n }; if (!did(t, day)) tick(D, t, day, true, now); return; }
   if (did(t, day)) tick(D, t, day, false, now);
   t.counts = { ...t.counts, [day]: n };

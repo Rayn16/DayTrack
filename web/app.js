@@ -104,9 +104,13 @@ function tell(text, label, undo) {
   clearTimeout(fade); fade = setTimeout(() => bubble.classList.remove('on'), label ? 8000 : 4500);
 }
 document.addEventListener('say', e => tell(e.detail));
+// Undo puts back only what the change took away, so a tick in the meantime stays
 function undoable(text, change) {
-  const { tasks, player, completedDays } = structuredClone(D);
-  change(); save(); tell(text, T('Undo'), () => { Object.assign(D, { tasks, player, completedDays }); save(); });
+  const tasks = [...D.tasks], player = { ...D.player };
+  change();
+  const gone = tasks.filter(t => !D.tasks.includes(t)), touched = Object.keys(D.player).filter(k => D.player[k] !== player[k]);
+  save();
+  tell(text, T('Undo'), () => { for (const t of gone) D.tasks.splice(tasks.indexOf(t), 0, t); for (const k of touched) D.player[k] = player[k]; save(); });
 }
 const ask = document.getElementById('ask');
 function sure(text, yes) {
@@ -218,7 +222,7 @@ const act = {
       say({ start: T('Starting Gwen. Give her a minute.'), lock: T('The PC is locked.'), update: T('The PC is updating DayTrack.') }[action]);
     } catch (e) { say(e.message || T('Your PC is not answering. It may be off or asleep.')); }
   },
-  slip(id) { undoable(T('The count starts again tomorrow.'), () => { const q = quit(id); q.slips = [...new Set([...(q.slips || []), today()])]; }); },
+  slip(id) { undoable(T('The count starts again tomorrow.'), () => { D.player.quits = D.player.quits.map(q => q.id === id ? { ...q, slips: [...new Set([...(q.slips || []), today()])] } : q); }); },
   dropQuit(id) { const q = quit(id); undoable(T('Deleted {0}', q.name), () => keepXP(D, 'Days without', () => { D.player.quits = D.player.quits.filter(x => x !== q); })); },
 };
 function hours(o) { D.player.bossCfg = { ...bossHours(D.player), ...D.player.bossCfg, ...o, onAt: Date.now() }; save(); } // onAt: no boss from earlier today shows up as missed

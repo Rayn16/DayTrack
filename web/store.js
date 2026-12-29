@@ -46,7 +46,7 @@ function store() { for (const k in KEYS) if (!write(KEYS[k], D[k])) return; writ
 export function save(day) {
   const today = ymd(new Date());
   settle(D, today); if (day && day !== today) settle(D, day);
-  D.updatedAt = Date.now();
+  D.updatedAt = Math.max(Date.now(), D.updatedAt + 1, link.base + 1); // always after the last sync, also when the other device's clock runs ahead
   store(); changed();
   clearTimeout(soon); soon = setTimeout(sync, 600);
 }

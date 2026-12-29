@@ -42,6 +42,16 @@ test('two devices change things between syncs and nothing gets lost', async () =
   assert.deepEqual(u.tasks.map(t => t.id).sort(), ['a', 'c', 'z']);
 });
 
+test('an old backup on the PC takes nothing away from the phone', async () => {
+  const c = 'e'.repeat(32), send = (base, d) => call('/.netlify/functions/sync', { code: c, base, data: d }), file = path.join(data, 'daytrack-sync', c + '.json');
+  await send(null, { tasks: [habit('a', 'Water')], player: {}, updatedAt: 100 });
+  const old = fs.readFileSync(file);
+  await send(100, { tasks: [habit('a', 'Water'), habit('b', 'Read')], player: {}, updatedAt: 200 });
+  fs.writeFileSync(file, old);
+  const { data: m } = await send(200, { tasks: [habit('a', 'Water'), habit('b', 'Read'), habit('c', 'Walk')], player: {}, updatedAt: 300 });
+  assert.deepEqual(m.tasks.map(t => t.id), ['a', 'b', 'c']);
+});
+
 test('the public door only opens for codes that are already here', async () => {
   const at = (await call('/.netlify/functions/sync?ver=1&code=' + code)).updatedAt;
   assert.equal((await call('/sync?ver=1&code=' + code)).updatedAt, at);
