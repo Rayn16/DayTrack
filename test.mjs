@@ -1,0 +1,111 @@
+// npm test: the rules in web/core.js, run in Node. No browser needed.
+process.env.TZ = 'Asia/Riyadh';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from './web/core.js';
+
+const now = new Date('2026-12-29T14:21:00'); // a Tuesday
+const habit = (name, done = [], o = {}) => C.newTask({ name, recurring: true, done, createdAt: '2026-01-01', ...o }, now);
+const data = (tasks, player = {}) => ({ ...structuredClone(C.SHAPE), tasks, player });
+
+test('typed to-dos', () => {
+  const pray = day => C.prayers(day, 21.5433, 39.1728);
+  for (const [text, name, date, time, days, every] of [
+    ['dentist thursday at 4', 'Dentist', '2026-12-31', '16:00'],
+    ['Dentist Thursday at 4:30', 'Dentist', '2026-12-31', '16:30'],
+    ['call Sara tomorrow', 'Call Sara', '2026-12-30', null],
+    ['buy sunscreen', 'Buy sunscreen', null, null],
+    ['pay money to a friend', 'Pay money to a friend', null, null],
+    ['buy 5 marbles', 'Buy 5 marbles', null, null],
+    ['call mom at 8', 'Call mom', '2026-12-29', '20:00'],
+    ['gym at 9am', 'Gym', '2026-12-30', '09:00'],
+    ['remind me to renew my licence on the 5th of january', 'Renew my licence', '2027-01-05', null],
+    ['meeting next tuesday at 15:00', 'Meeting', '2027-01-05', '15:00'],
+    ['pushups every day', 'Pushups', null, null, []],
+    ['gym every sunday and tuesday at 6', 'Gym', null, '18:00', [0, 2]],
+    ['stretch every morning at 7', 'Stretch', null, '07:00', []],
+    ['drink water every 2 hours', 'Drink water', null, null, [], { h: 2, m: 0 }],
+    ['gym after asr', 'Gym', '2026-12-29', '15:49'],
+    ['موعد الأسنان الخميس الساعة 4', 'موعد الأسنان', '2026-12-31', '16:00'],
+    ['ضغط كل يوم', 'ضغط', null, null, []],
+    ['النادي كل خميس الساعة ٦', 'النادي', null, '18:00', [4]],
+    ['اتصل على أمي بكرة بعد المغرب', 'اتصل على أمي', '2026-12-30', '18:11'],
+  ]) assert.deepEqual(C.parse(text, now, pray), { name, date, time, days: days || null, every: every || null }, text);
+});
+
+test('prayer times match the Umm al-Qura calendar for Jeddah', () => {
+  assert.deepEqual(C.prayers('2026-12-29', 21.5433, 39.1728).map(p => C.clock(p.min)), ['05:39', '12:25', '15:29', '17:50', '19:20']);
+  assert.equal(C.nextPrayer({ lat: 21.5433, lon: 39.1728 }, now).in, 68);
+});
+
+test('ticking, full days and bars', () => {
+  const a = habit('Run', ['2026-12-25', '2026-12-27', '2026-12-28']), b = habit('Gym', [], { days: [0] }), D = data([a, b]);
+  assert.deepEqual(C.bars(a, '2026-12-29', 7), [{ a: 4, b: 5 }, { a: 6, b: 8 }]);
+  C.tick(D, a, '2026-12-29', true, +now);
+  assert.deepEqual(C.bars(a, '2026-12-29', 7), [{ a: 4, b: 5 }, { a: 6, b: 9 }], 'the bar runs on into today');
+  assert.deepEqual(D.completedDays, ['2026-12-29'], 'Gym is off on a Tuesday');
+  assert.equal(C.tickedAt(D, a, '2026-12-29'), +now);
+  C.tick(D, a, '2026-12-29', false);
+  assert.deepEqual([D.completedDays, C.tickedAt(D, a, '2026-12-29')], [[], 0]);
+  const rest = habit('Legs', ['2026-12-24', '2026-12-27'], { days: [0, 4] });
+  assert.deepEqual(C.bars(rest, '2026-12-29', 7), [{ a: 3, b: 4 }, { a: 4, b: 6, thin: true }, { a: 6, b: 7 }]);
+});
+
+test('counts', () => {
+  const t = habit('Read', [], { count: { target: 10, unit: 'pages' }, counts: {} }), D = data([t], { v2: '2026-01-01' }), d = '2026-12-29';
+  C.setAmount(D, t, d, 5); assert.deepEqual([C.share(t, d), C.did(t, d), C.score(D, d).xp], [.5, false, 10]);
+  C.setAmount(D, t, d, 12); assert.deepEqual([C.amount(t, d), C.did(t, d), C.score(D, d).xp], [12, true, 50]);
+  C.setAmount(D, t, d, 3); assert.deepEqual([C.amount(t, d), C.did(t, d), D.completedDays.length], [3, false, 0]);
+});
+
+test('deleting a habit keeps its XP', () => {
+  const a = habit('Pushup', ['2026-12-01', '2026-12-02']), D = data([a, habit('Read')]), before = C.score(D, '2026-12-29');
+  C.removeTask(D, a, '2026-12-29');
+  const after = C.score(D, '2026-12-29');
+  assert.deepEqual([D.tasks.length, after.xp, after.st, after.today], [1, before.xp, before.st, 0]);
+});
+
+test('levels', () => {
+  assert.deepEqual([0, 99, 100, 299, 300, 13600].map(x => C.levelOf(x)), [1, 1, 2, 2, 3, 17]);
+  assert.equal(C.xpAt(17), 13600);
+});
+
+test('the daily boss is the same one every device picks', () => {
+  const P = { bossCfg: { on: true, from: '12:00', to: '22:00', seed: 'abc12345' } }, b = C.boss(P, '2026-12-29', +now);
+  assert.deepEqual(b, C.boss(structuredClone(P), '2026-12-29', +now));
+  assert.ok(b.at >= C.stamp('2026-12-29', 720) && b.until <= C.stamp('2026-12-29', 1320));
+  const D = data([], P), xp = C.winBoss(D, b, b.at + 60e3);
+  assert.equal(C.score(D, '2026-12-29').xp, xp);
+  assert.deepEqual([C.boss(D.player, '2026-12-29').state, D.player.book[b.name].best], ['won', 60e3]);
+});
+
+test('the reminder plan', () => {
+  const water = habit('Water', [], { reminder: { type: 'interval', h: 1, m: 0 } }), run = habit('Run', ['2026-12-29'], { reminder: { type: 'time', time: '17:30' } });
+  const dentist = C.newTask({ name: 'Dentist', date: '2026-12-31', reminder: { type: 'time', time: '16:00', before: 60 } });
+  const { items, at } = C.plan(data([water, run, dentist]), { quiet: { from: '22:00', to: '08:00' }, prayer: { remind: true, loc: { lat: 21.5433, lon: 39.1728 } } }, +now);
+  const when = key => at.filter(x => x[1] === key).map(x => { const d = new Date(x[0]); return `${C.ymd(d)} ${C.clock(d.getHours() * 60 + d.getMinutes())}`; });
+  assert.deepEqual(when(water.id).slice(0, 8), ['15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'].map(t => '2026-12-29 ' + t).concat('2026-12-30 08:00'), 'quiet at night');
+  assert.equal(when(run.id)[0], '2026-12-30 17:30', 'done today, so tomorrow');
+  assert.deepEqual(when(dentist.id), ['2026-12-31 15:00']);
+  assert.equal(when('pAsr')[0], '2026-12-29 15:29');
+  assert.ok(at.every((x, i) => !i || x[0] >= at[i - 1][0]) && at.every(x => items[x[1]]));
+  assert.equal(at.at(-1)[1], 'last');
+});
+
+test('broken data', () => {
+  assert.deepEqual(C.clean(null), {});
+  assert.deepEqual(C.clean({ tasks: 'x', completedDays: ['2026-01-01', 5] }), { completedDays: ['2026-01-01'] });
+  const good = habit('Fine', ['2026-01-01']);
+  assert.equal(JSON.stringify(C.clean({ tasks: [good, null, { id: 1 }] }).tasks), JSON.stringify([good]), 'a healthy task is not touched');
+  const bad = C.clean({ tasks: [{ id: 7, name: 'Old', recurring: true, reminder: '17:00', count: { target: 0 } }], player: { walks: 5, level: 3 } });
+  assert.deepEqual([bad.tasks[0].id, bad.tasks[0].reminder, bad.tasks[0].days, bad.tasks[0].count, bad.player], ['7', { type: 'time', time: '17:00' }, [], undefined, { level: 3 }]);
+});
+
+test('every sentence has its Arabic', async () => {
+  const { default: AR } = await import('./web/ar.js'), { STATS, PATHS, BOSSES, CITIES } = await import('./web/data.js'), { readFileSync, readdirSync } = await import('node:fs');
+  const said = readdirSync('web').filter(f => f.endsWith('.js') && f !== 'ar.js').flatMap(f => [...readFileSync('web/' + f, 'utf8').matchAll(/\b[Tt]\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'")));
+  const known = [...STATS.map(s => s[1]), ...PATHS.flatMap(p => [p.name, ...p.steps.flat()]), ...BOSSES.flatMap(b => [b[0], b[1], b[3]]), ...CITIES.map(c => c[0]), ...C.PRAYERS, 'AM', 'PM'], all = new Set([...said, ...known]);
+  assert.deepEqual([...all].filter(s => !AR[s]), [], 'missing in web/ar.js');
+  assert.deepEqual(Object.keys(AR).filter(s => !all.has(s)), [], 'no longer used');
+  for (const s in AR) assert.deepEqual([...AR[s].matchAll(/\{\d\}/g)].map(String).sort(), [...s.matchAll(/\{\d\}/g)].map(String).sort(), s);
+});
