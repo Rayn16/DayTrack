@@ -78,9 +78,9 @@ export function place() {
 }
 
 // ── The PC ──
-// The phone talks to DayTrack.exe; the exe answers its own page; a browser uses the site it came from.
+// The phone talks to DayTrack.exe over Tailscale. In the exe and on the website it's the address the page came from.
 export const pcUrl = () => (read('dt_gwen_cfg', {}).pc || '').trim().replace(/\/+$/, '');
-export const bridge = () => EXE ? 'http://127.0.0.1:5053/pc' : N ? pcUrl() + '/dt/pc' : pcUrl(); // Gwen on the PC
+export const bridge = () => EXE ? '/pc' : N ? pcUrl() + '/dt/pc' : pcUrl(); // Gwen on the PC
 const post = body => body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
 export const request = (url, body, ms = 15000, opts = post(body)) => fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
 export async function api(name, { query = '', body, ms } = {}) {
@@ -119,7 +119,7 @@ export function sync() {
       do {
         again = false;
         const there = D.updatedAt > link.base ? -1 : (await get('?ver=1')).updatedAt;
-        if (there === -1 || !there) { // changes here, or nothing on the server yet
+        if (there < link.base || !there) { // changes here, nothing on the server yet, or it went back to an older copy
           const sent = D.updatedAt = D.updatedAt || Date.now(), { updatedAt, ...data } = D;
           const { data: merged } = await send({ base: link.base || null, data: { ...data, updatedAt } });
           if (D.updatedAt !== sent) again = true;        // changed again meanwhile: the next round merges from the old base

@@ -29,10 +29,15 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlarmManager;
 
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 // What the phone does with DayTrack closed: a few days go by on a fake clock, and the alarms ring by themselves
@@ -190,4 +195,28 @@ public class PhoneTest {
     }
 
     private int count(long counter) throws Exception { return Steps.add(c, counter).optJSONObject("days").optInt(Phone.today()); }
+
+    @Test
+    public void gwensTexts() throws Exception {
+        List<String> asked = new CopyOnWriteArrayList<>();
+        ServerSocket pc = new ServerSocket(0);
+        new Thread(() -> {
+            for (String answer : new String[]{"{\"messages\":[{\"at\":900,\"text\":\"Did you pray Asr?\"}]}", "{\"messages\":[]}"}) {
+                try (Socket s = pc.accept()) {
+                    StringBuilder got = new StringBuilder();
+                    while (got.indexOf("}") < 0) got.append((char) s.getInputStream().read());
+                    s.getOutputStream().write(("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + answer.length() + "\r\n\r\n" + answer).getBytes());
+                    asked.add(got.substring(0, got.indexOf(" HTTP")) + got.substring(got.indexOf("{")));
+                } catch (IOException e) { asked.add(e.toString()); }
+            }
+        }).start();
+        Phone.prefs(c).edit().putString("server", "http://127.0.0.1:" + pc.getLocalPort() + "/dt").putString("key", "k").putLong("after", 500).apply();
+        for (int n = 1; n < 3; n++) {
+            c.sendBroadcast(new Intent(c, PollReceiver.class));
+            shadowOf(Looper.getMainLooper()).idle();
+            for (int i = 0; i < 100 && (asked.size() < n || Phone.prefs(c).getLong("after", 0) == 500); i++) Thread.sleep(50);
+        }
+        assertEquals("the second time it asks for what came after her text", "[POST /dt/.netlify/functions/gwen{\"key\":\"k\",\"after\":500}, POST /dt/.netlify/functions/gwen{\"key\":\"k\",\"after\":900}]", asked.toString());
+        assertEquals("{Gwen=Did you pray Asr?}", shade().toString());
+    }
 }

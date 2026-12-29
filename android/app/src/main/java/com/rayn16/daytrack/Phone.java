@@ -15,9 +15,8 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
-import java.util.UUID;
 
-// Small things every part of the app needs: what's saved, this phone's id, today's date, the page's words, alarms and notifications
+// Small things every part of the app needs: what's saved, today's date, the page's words, alarms and notifications
 final class Phone {
     static final String REMINDERS = "reminders", PRAYER = "prayer", GWEN = "gwen"; // notification channels, so each can be silenced in Android's settings
     static final int UPDATE = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -30,13 +29,6 @@ final class Phone {
 
     static JSONArray list(Context c, String key) {
         try { return new JSONArray(prefs(c).getString(key, "[]")); } catch (JSONException e) { return new JSONArray(); }
-    }
-
-    // What the PC files Gwen's texts under
-    static synchronized String id(Context c) {
-        String id = prefs(c).getString("id", null);
-        if (id == null) prefs(c).edit().putString("id", id = UUID.randomUUID().toString().replace("-", "")).apply();
-        return id;
     }
 
     static String time(String as, long ms) { return new SimpleDateFormat(as, Locale.US).format(new Date(ms)); }

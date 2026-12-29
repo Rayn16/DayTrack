@@ -1,142 +1,111 @@
-// DayTrack for Windows: the same app as the phone, with its files inside the exe. It is also the
-// DayTrack server (server.js), so it starts with Windows and keeps running in the tray when closed.
-const {app, BrowserWindow, Tray, Menu, protocol, session, shell, globalShortcut, nativeImage, Notification, screen} = require('electron');
-const path = require('path');
-const fs = require('fs');
-const {spawn} = require('child_process');
+// DayTrack for Windows: the same pages as the phone, with their files inside the exe. It is also the DayTrack server (server.js),
+// so it starts with Windows and keeps running next to the clock when its window is closed.
+const { app, BrowserWindow, Tray, Menu, Notification, protocol, shell, globalShortcut, screen } = require('electron');
+const fs = require('fs'), path = require('path');
+const { spawn } = require('child_process');
 const server = require('./server');
 
-const WEB = path.join(__dirname, 'web');
-const RELEASE = 'https://github.com/Rayn16/DayTrack/releases';
-let win, panel, tray, fns, quitting = false, newBuild = 0;
-const HIDDEN_FLAG = path.join(app.getPath('userData'), 'start-hidden');
-// The build number is the last part of the version (1.0.<GitHub build>), set when the release is built
-const build = () => Number(app.getVersion().split('.')[2]) || 0;
+const WEB = path.join(__dirname, 'web'), ICON = path.join(__dirname, 'icon.ico'), RELEASES = 'https://github.com/Rayn16/DayTrack/releases';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const HIDDEN = path.join(app.getPath('userData'), 'start-hidden'); // left by an update that should come back without a window
+const build = Number(app.getVersion().split('.')[2]) || 0; // the version is 1.0.<GitHub build>, set when the release is built
+let win, panel, tray, serving = false, quitting = false, newest = 0;
 
 if (!app.requestSingleInstanceLock()) app.quit();
-protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true, supportFetchAPI: true, corsEnabled: true}}]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
-function show() {
-  if (!win) {
-    const {workArea: wa} = screen.getPrimaryDisplay();
-    // Wide enough for the dashboard (sidebar and columns); narrower windows get the phone layout
-    win = new BrowserWindow({width: Math.min(1360, wa.width), height: Math.min(860, wa.height), minWidth: 380, title: 'DayTrack', icon: path.join(WEB, 'icon.png'), autoHideMenuBar: true});
-    win.webContents.setWindowOpenHandler(({url}) => { shell.openExternal(url); return {action: 'deny'}; });
-    // Closing only hides it: the phone still needs the server
-    win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } });
-    win.loadURL('app://daytrack/');
-  }
-  win.show(); win.focus();
+// Made hidden when Windows starts, because its page rings the reminders on this computer
+function open() {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  win = new BrowserWindow({ width: Math.min(1360, width), height: Math.min(860, height), minWidth: 380, show: false, title: 'DayTrack', icon: ICON, autoHideMenuBar: true, webPreferences: { backgroundThrottling: false } });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } }); // the phone still needs the server
+  win.loadURL('app://daytrack/');
 }
+function show() { if (!win) open(); if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 
-// Ctrl+Alt+D: today's tasks over whatever's on screen, gone again when you click away
+// Ctrl+Alt+D: today over whatever is on the screen, gone again when you click next to it
 function togglePanel() {
   if (panel && panel.isVisible()) return panel.hide();
-  if (!panel) {
-    const {workArea: a} = screen.getPrimaryDisplay();
-    panel = new BrowserWindow({width: 380, height: 540, x: a.x + a.width - 396, y: a.y + 16, frame: false, resizable: false, alwaysOnTop: true,
-      skipTaskbar: true, show: false, title: 'DayTrack today', icon: path.join(WEB, 'icon.png')});
-    panel.on('blur', () => panel.hide());
-    panel.on('closed', () => { panel = null; });
-    panel.loadURL('app://daytrack/?panel=1');
-    panel.once('ready-to-show', () => { panel.show(); panel.focus(); });
-    return;
-  }
-  panel.webContents.executeJavaScript('window.dtPanelShow&&dtPanelShow()').catch(() => {});
-  panel.show(); panel.focus();
+  if (panel) { panel.webContents.executeJavaScript('dtPanelShow()').catch(() => {}); panel.show(); return panel.focus(); }
+  const { x, y, width } = screen.getPrimaryDisplay().workArea;
+  panel = new BrowserWindow({ width: 380, height: 540, x: x + width - 396, y: y + 16, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, title: 'DayTrack today', icon: ICON });
+  panel.on('blur', () => panel.hide());
+  panel.on('closed', () => { panel = null; });
+  panel.once('ready-to-show', () => { panel.show(); panel.focus(); });
+  panel.loadURL('app://daytrack/?panel=1');
 }
 
-// Updates: a new build on the "desktop" GitHub release. It downloads the installer, runs it quietly and starts
-// DayTrack again (in the tray when the phone asked for it, so nothing pops up over a game).
+// ── Updates ──
+// The "desktop" release on GitHub says which build it is
 async function checkUpdate() {
   try {
-    const r = await fetch('https://api.github.com/repos/Rayn16/DayTrack/releases/tags/desktop', {headers: {'User-Agent': 'DayTrack'}});
+    const r = await fetch('https://api.github.com/repos/Rayn16/DayTrack/releases/tags/desktop', { headers: { 'User-Agent': 'DayTrack' } });
     const n = Number(((await r.json()).body || '').match(/Build (\d+)/)?.[1]) || 0;
-    if (n > build() && n !== newBuild) {
-      newBuild = n;
-      tray.setContextMenu(trayMenu());
-      const note = new Notification({title: 'DayTrack update ready', body: 'Click to install the new version.'});
-      note.on('click', () => update(false));
-      note.show();
-    }
-  } catch (e) { console.warn('Update check failed:', e.message); }
+    if (n <= build || n === newest) return;
+    newest = n; menu();
+    const note = new Notification({ title: 'DayTrack update ready', body: 'Click to install it. DayTrack restarts by itself.' });
+    note.on('click', () => update(false)); note.show();
+  } catch (e) { console.warn('Update check:', e.message); }
 }
+// The installer closes this app, installs over it and starts it again (--force-run)
 async function update(hidden) {
-  let setup;
   try {
-    const r = await fetch(`${RELEASE}/download/desktop/DayTrack-Setup.exe`);
-    if (!r.ok) throw new Error('download failed: ' + r.status);
-    setup = path.join(app.getPath('temp'), 'DayTrack-Setup.exe');
+    const r = await fetch(`${RELEASES}/download/desktop/DayTrack-Setup.exe`);
+    if (!r.ok) throw new Error('GitHub said ' + r.status);
+    const setup = path.join(app.getPath('temp'), 'DayTrack-Setup.exe');
     fs.writeFileSync(setup, Buffer.from(await r.arrayBuffer()));
+    if (hidden) fs.writeFileSync(HIDDEN, ''); // asked for by the phone, maybe during a game: no window
+    spawn(setup, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    quitting = true; app.quit();
   } catch (e) {
-    new Notification({title: 'DayTrack update failed', body: `Couldn't download the update (${e.message}). Try again from the tray menu.`}).show();
-    throw e;
+    console.error('Update:', e.message);
+    new Notification({ title: 'The DayTrack update did not work', body: `${e.message}. Try again from the menu next to the clock.` }).show();
   }
-  // The installer closes this app, installs over it quietly and starts DayTrack again (--force-run), the way
-  // electron-updater does it. (The PowerShell helper this replaces never ran on the PC, so DayTrack stayed closed.)
-  // It can't pass --hidden on, so a flag file says to start in the tray (update from the phone, maybe during a game).
-  if (hidden) fs.writeFileSync(HIDDEN_FLAG, '');
-  spawn(setup, ['/S', '--updated', '--force-run'], {detached: true, stdio: 'ignore'}).unref();
-  quitting = true;
-  app.quit();
 }
-function trayMenu() {
-  return Menu.buildFromTemplate([{label: 'Open DayTrack', click: show}, {label: 'Today (Ctrl+Alt+D)', click: togglePanel},
-    ...(newBuild ? [{label: 'Install update', click: () => update(false).catch(e => console.error(e.message))}] : []), {label: 'Quit', click: () => app.quit()}]);
+function menu() {
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open DayTrack', click: show }, { label: 'Today (Ctrl+Alt+D)', click: togglePanel },
+    ...(newest ? [{ label: `Update to ${newest}`, click: () => update(false) }] : []), { label: 'Quit', click: () => app.quit() }]));
+}
+
+// ── The page's files, and what it asks the app ──
+const ASKS = {
+  info: () => Response.json({ build }),
+  update: () => { update(false); return new Response(); },
+  show: () => { show(); return new Response(); },
+  panel: () => { if (panel) panel.hide(); return new Response(); },
+};
+async function serve(req) {
+  const { pathname, search } = new URL(req.url), ask = pathname.match(/^\/__dt\/(\w+)$/);
+  if (ask) return Object.hasOwn(ASKS, ask[1]) ? ASKS[ask[1]]() : new Response(null, { status: 404 });
+  if (/^\/(\.netlify\/functions|pc)\//.test(pathname)) { // sync, Gwen: the same server the phone uses
+    if (!serving) return new Response('The DayTrack server is not running', { status: 503 });
+    const body = req.method === 'GET' ? undefined : await req.arrayBuffer();
+    return fetch(`http://127.0.0.1:${server.PORT}${pathname}${search}`, { method: req.method, headers: { 'Content-Type': 'application/json' }, body });
+  }
+  const file = path.join(WEB, decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
+  if (!file.startsWith(WEB + path.sep) || !fs.existsSync(file)) return new Response('Not found', { status: 404 });
+  return new Response(fs.readFileSync(file), { headers: { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' } });
 }
 
 app.on('second-instance', show);
 app.on('before-quit', () => { quitting = true; });
-
+app.on('window-all-closed', () => {}); // stay next to the clock
 app.whenReady().then(async () => {
-  app.setAppUserModelId('com.rayn16.daytrack'); // Windows shows its notifications under DayTrack
-  protocol.handle('app', async req => {
-    const {pathname} = new URL(req.url);
-    const fn = pathname.match(/^\/\.netlify\/functions\/([a-z-]+)$/);
-    if (fn) return fns && fns[fn[1]] ? fns[fn[1]](req) : new Response('Server not running', {status: 503});
-    // The page asks the app itself: its build number, install an update, close the Today panel
-    if (pathname === '/__dt/info') return Response.json({build: build(), version: app.getVersion(), newBuild, panel: !!panel});
-    if (pathname === '/__dt/update' && req.method === 'POST') { update(false).catch(e => console.error('Update:', e.message)); return Response.json({ok: true}); }
-    if (pathname === '/__dt/panel' && req.method === 'POST') { if (panel) panel.hide(); return Response.json({ok: true}); }
-    const file = path.join(WEB, decodeURIComponent(pathname === '/' ? '/index.html' : pathname));
-    if (!file.startsWith(WEB + path.sep) || !fs.existsSync(file)) return new Response('Not found', {status: 404});
-    const type = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ogg': 'audio/ogg'}[path.extname(file)];
-    return new Response(fs.readFileSync(file), {headers: {'Content-Type': type || 'application/octet-stream'}});
-  });
-
-  // Gwen's bridge only lets the website in, so let this window in too
-  session.defaultSession.webRequest.onHeadersReceived({urls: ['http://127.0.0.1/*', 'http://localhost/*']}, (d, done) => {
-    const h = Object.fromEntries(Object.entries(d.responseHeaders || {}).filter(([k]) => !k.toLowerCase().startsWith('access-control-')));
-    Object.assign(h, {'Access-Control-Allow-Origin': ['*'], 'Access-Control-Allow-Headers': ['*'], 'Access-Control-Allow-Methods': ['*']});
-    done({responseHeaders: h, statusLine: d.method === 'OPTIONS' ? 'HTTP/1.1 204 No Content' : d.statusLine});
-  });
-
-  // Photos from Gwen's house, shrunk for the phone
-  globalThis.dtThumb = (buf, width) => {
-    const img = nativeImage.createFromBuffer(buf);
-    return img.isEmpty() ? null : (img.getSize().width > width ? img.resize({width, quality: 'good'}) : img).toJPEG(80);
-  };
+  app.setAppUserModelId('com.rayn16.daytrack'); // Windows shows the alerts under this name
+  protocol.handle('app', req => serve(req).catch(e => { console.error('Page:', e.message); return new Response(null, { status: 502 }); }));
   try {
-    ({fns} = await server.start({
-      dataDir: path.join(app.getPath('userData'), 'data'),
-      keysFile: path.join(app.getPath('documents'), 'Gwen', 'daytrack.json'),
-      fnDir: path.join(__dirname, 'server', 'functions'),
-      hooks: {version: app.getVersion(), update: hidden => update(hidden).catch(e => console.error('Update:', e.message)), panel: togglePanel},
-    }));
-  } catch (e) { console.error('DayTrack server did not start:', e.message); }
+    await server.start({ dataDir: path.join(app.getPath('userData'), 'data'), keysFile: path.join(app.getPath('documents'), 'Gwen', 'daytrack.json'), serverDir: path.join(__dirname, 'server'),
+      hooks: { version: app.getVersion(), update: () => update(true) } });
+    serving = true;
+  } catch (e) { console.error('The DayTrack server did not start:', e.message); }
 
-  if (app.isPackaged) app.setLoginItemSettings({openAtLogin: true, args: ['--hidden']});
-  tray = new Tray(path.join(WEB, 'icon.png'));
-  tray.setToolTip('DayTrack');
-  tray.setContextMenu(trayMenu());
-  tray.on('click', show);
-  if (!globalShortcut.register('Control+Alt+D', togglePanel)) console.warn('Ctrl+Alt+D is taken by another app');
-  if (app.isPackaged) { setTimeout(checkUpdate, 30e3); setInterval(checkUpdate, 6 * 3600e3); }
-  // The flag only counts right after an update, so a later start by hand always opens the window
-  const hidden = process.argv.includes('--hidden') || (() => { try { return Date.now() - fs.statSync(HIDDEN_FLAG).mtimeMs < 300e3; } catch (_) { return false; } })();
-  fs.rmSync(HIDDEN_FLAG, {force: true});
-  if (!hidden) show();
+  tray = new Tray(ICON); tray.setToolTip('DayTrack'); tray.on('click', show); menu();
+  if (!globalShortcut.register('Control+Alt+D', togglePanel)) console.warn('Another program uses Ctrl+Alt+D');
+  if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); setTimeout(checkUpdate, 3e4); setInterval(checkUpdate, 6 * 36e5); }
+  // The note from an update only counts for five minutes, so a later start by hand always shows the window
+  let hidden = process.argv.includes('--hidden');
+  try { hidden = hidden || Date.now() - fs.statSync(HIDDEN).mtimeMs < 3e5; } catch (e) { /* no update */ }
+  fs.rmSync(HIDDEN, { force: true });
+  if (hidden) open(); else show();
 });
-
-app.on('window-all-closed', e => e.preventDefault());
-app.on('will-quit', () => globalShortcut.unregisterAll());

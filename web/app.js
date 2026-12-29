@@ -1,5 +1,5 @@
 // The shell: puts a screen on the page, handles every tap, sets the alerts, and talks to the phone.
-import { D, N, EXE, PANEL, api, backup, joinSync, link, load, pcUrl, peek, place, read, readBackup, restore, save, say, startSync, stopSync, upgrade, wakeSync, write } from './store.js';
+import { D, N, EXE, PANEL, api, backup, joinSync, link, load, pcUrl, peek, place, read, readBackup, restore, save, say, startSync, stopSync, sync, upgrade, wakeSync, write } from './store.js';
 import { amount, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, praying, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
 import { CITIES, PATHS, PHONE } from './data.js';
 import { T, isAr, clockText, dateText, mmss, timeOf } from './i18n.js';
@@ -247,8 +247,8 @@ const change = {
   bossFrom(_, v) { if (TIME.test(v)) hours({ from: v }); },
   bossTo(_, v) { if (TIME.test(v)) hours({ to: v }); },
   lang(_, v) { write('dt_lang', v); location.reload(); },
-  pc(_, v) { gwen.setCfg({ pc: v.trim() }); server(); wakeSync(); draw(); },
-  gwenKey(_, v) { gwen.setCfg({ key: v.trim() }); pcState(); draw(); },
+  pc(_, v) { gwen.setCfg({ pc: v.trim() }); gwen.tellPhone(); wakeSync(); draw(); },
+  gwenKey(_, v) { gwen.setCfg({ key: v.trim() }); gwen.tellPhone(); pcState(); draw(); },
   async restore(_, __, el) {
     const file = el.files[0], d = file && readBackup(await file.text());
     el.value = '';
@@ -290,23 +290,32 @@ document.addEventListener('keydown', e => {
 });
 
 // ── Alerts ──
-// The phone gets the next month and rings it by itself. A computer rings while DayTrack is open.
+// The phone gets the next month and rings it by itself. A computer rings while DayTrack is open or next to the clock.
 let bell, later;
 function arm() { clearTimeout(later); later = setTimeout(armNow, 400); }
+function alarms(from) { // everything that should ring from a moment on
+  const a = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, day = ymd(new Date(from));
+  return {
+    ...plan(D, { quiet: read('dt_quiet', {}), prayer: { remind: read('dt_prayer', {}).remind, loc: place() }, habits: a.habits, evening: a.evening, t: T, time: clockText }, from),
+    bosses: Array.from({ length: 14 }, (_, i) => boss(D.player, plus(day, i))).filter(b => b && b.until > from && !b.won && !b.off).map(b => ({ at: b.at, until: b.until, title: T(b.name), body: T('{0} before it stops', T(b.task)), quiet: praying(b.at, place()) })),
+  };
+}
 function armNow() {
-  const a = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, day = today(), now = Date.now();
-  const p = plan(D, { quiet: read('dt_quiet', {}), prayer: { remind: read('dt_prayer', {}).remind, loc: place() }, habits: a.habits, evening: a.evening, t: T, time: clockText });
-  const bosses = Array.from({ length: 14 }, (_, i) => boss(D.player, plus(day, i))).filter(b => b && b.until > now && !b.won && !b.off).map(b => ({ at: b.at, until: b.until, title: T(b.name), body: T('{0} before it stops', T(b.task)), quiet: praying(b.at, place()) }));
-  if (N) { N.reminders(JSON.stringify(p)); N.bosses(JSON.stringify(bosses)); N.widget(JSON.stringify(widget())); return; }
+  const now = Date.now(), { items, at, bosses } = alarms(now);
+  if (N) { N.reminders(JSON.stringify({ items, at })); N.bosses(JSON.stringify(bosses)); N.widget(JSON.stringify(widget())); return; }
   if (PANEL || !('Notification' in window) || Notification.permission !== 'granted') return;
-  bosses.forEach((b, i) => { p.items['b' + i] = b; if (b.at > now) p.at.push([b.at, 'b' + i]); });
-  const next = p.at.filter(x => x[1] !== 'last').sort((x, y) => x[0] - y[0])[0];
+  const next = Math.min(...at.filter(x => x[1] !== 'last').map(x => x[0]), ...bosses.filter(b => b.at > now).map(b => b.at));
   clearTimeout(bell);
-  if (next) bell = setTimeout(() => {
-    const x = p.items[next[1]], open = S.list(lanes(D).filter(t => isOn(t, today()) && !did(t, today())).map(t => t.name));
-    if (Date.now() - next[0] < 6e5 && (!x.open || open)) new Notification(x.title, { body: x.open ? open : x.body, tag: next[1] }).onclick = () => focus();
+  if (next < Infinity) bell = setTimeout(async () => {
+    if (Date.now() < next) return armNow(); // still more than a day away
+    await sync(); // it can be done on the phone by now
+    const p = alarms(next - 1), ring = [...p.at.filter(x => x[0] === next).map(x => [x[1], p.items[x[1]]]), ...p.bosses.filter(b => b.at === next).map(b => ['boss', b])];
+    if (Date.now() - next < 6e5) for (const [tag, x] of ring) {
+      const body = x.open ? S.list(lanes(D).filter(t => isOn(t, today()) && !did(t, today())).map(t => t.name)) : x.body;
+      if (body) new Notification(x.title, { body, tag }).onclick = () => EXE ? fetch('/__dt/show', { method: 'POST' }) : focus();
+    }
     armNow();
-  }, Math.min(next[0] - now, 2 ** 31 - 1));
+  }, Math.min(next - now, 864e5));
 }
 // What the home screen widget draws. It works out the day by itself, so it's right at midnight with the app closed.
 function widget() {
@@ -342,7 +351,6 @@ function takeShare() { // text or a link shared from another app becomes a to-do
   const t = newTask({ name: name.slice(0, 80), notes: text.slice(0, 2000) });
   D.tasks.push(t); save(); go('#/todo/' + t.id);
 }
-const server = () => { if (N) N.setServer(pcUrl() ? pcUrl() + '/dt' : ''); };
 async function pcState() {
   if (!N || !gwen.cfg().key || !pcUrl()) return;
   try {
@@ -434,7 +442,7 @@ document.documentElement.dataset.look = S.look();
 load(); upgrade(); arrive(); walk.resume();
 if (lockOn()) { locked = true; unlock(); }
 if (N) N.words(JSON.stringify(Object.fromEntries(PHONE.map(s => [s, T(s)]))));
-render(); server(); resume(); pcState();
+render(); gwen.tellPhone(); resume(); pcState();
 if (/[?&]talk=1/.test(location.search)) gwen.converse(true);
 if (PANEL || /[?&]add=1/.test(location.search)) toAdd();
 if (!N && !EXE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

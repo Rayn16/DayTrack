@@ -262,6 +262,9 @@ main.boss.won .btn { background: var(--ink); color: var(--page); }
 .me { align-self: flex-end; max-width: min(280px, 80%); padding: 10px 14px; background: var(--raised); border-radius: 6px; }
 .her p a { text-decoration: underline; }
 .her .track { margin: 10px -16px 0; }
+.file { display: block; width: fit-content; max-width: 100%; margin-top: 8px; padding: 12px 14px; background: var(--raised); border-radius: 6px; overflow-wrap: anywhere; }
+.file:has(img) { padding: 0; background: none; }
+.file img { display: block; max-width: 100%; max-height: 60vh; min-height: 48px; border-radius: 6px; outline: 1px solid var(--raised); }
 .her .todo, .her .track { white-space: normal; }
 .error { color: var(--sub); }
 .hey { min-height: 44px; display: flex; align-items: flex-end; font-size: 15px; line-height: 20px; color: var(--sub); }

@@ -1,126 +1,95 @@
-// The DayTrack server, running inside DayTrack.exe on the PC: the same functions that ran on Netlify
-// (sync, reminders, Gwen's texts, cloud Gwen), with their data in files. The phone reaches it through
-// Tailscale (https://<pc>.ts.net/dt/...), and it passes the phone's calls for Gwen on to her bridge.
-// Sync alone also comes in through Tailscale Funnel (https://<pc>.ts.net:8443/sync), for when the phone has Tailscale off.
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const {pathToFileURL} = require('url');
+// The DayTrack server, inside DayTrack.exe. It keeps the synced data in files on this PC, runs the functions in ../netlify,
+// and passes calls for Gwen on to her own program. The phone comes in through Tailscale (https://<pc>.ts.net/dt/…).
+// Sync alone also comes in through Tailscale Funnel (https://<pc>.ts.net:8443/sync), for when Tailscale is off on the phone.
+const http = require('http'), fs = require('fs'), path = require('path');
+const { pathToFileURL } = require('url');
 
-const PORT = 5053;
-const BRIDGE = 'http://127.0.0.1:5052';
-const OLD_SERVER = 'https://yasuomain.netlify.app'; // only to bring sync data over the first time
-const NAMES = ['sync', 'save-reminder', 'reminder-action', 'check-reminders', 'gwen', 'test-push', 'outbox', 'house', 'pc', 'backup', 'phone', 'share', 'settings', 'status'];
-const CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*', 'Access-Control-Expose-Headers': '*'};
+const PORT = 5053, GWEN = 'http://127.0.0.1:5052';
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' }; // the phone app's page has its own address
 
-// Netlify Blobs' get/setJSON/list, one JSON file per key
+// get, setJSON, delete and list as in Netlify Blobs, with a JSON file for each key
 function fileStore(dir) {
   return name => {
     const d = path.join(dir, name), file = k => path.join(d, encodeURIComponent(k) + '.json');
     return {
-      async get(k) { try { return JSON.parse(fs.readFileSync(file(k), 'utf8')); } catch (_) { return null; } },
-      async setJSON(k, v) { fs.mkdirSync(d, {recursive: true}); fs.writeFileSync(file(k) + '.tmp', JSON.stringify(v)); fs.renameSync(file(k) + '.tmp', file(k)); },
-      async delete(k) { try { fs.unlinkSync(file(k)); } catch (_) {} },
-      async list() { try { return {blobs: fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => ({key: decodeURIComponent(f.slice(0, -5))}))}; } catch (_) { return {blobs: []}; } },
+      async get(k) { try { return JSON.parse(fs.readFileSync(file(k), 'utf8')); } catch (e) { return null; } },
+      async setJSON(k, v) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(file(k) + '.tmp', JSON.stringify(v)); fs.renameSync(file(k) + '.tmp', file(k)); },
+      async delete(k) { fs.rmSync(file(k), { force: true }); },
+      async list() { try { return { blobs: fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => ({ key: decodeURIComponent(f.slice(0, -5)) })) }; } catch (e) { return { blobs: [] }; } },
     };
   };
 }
 
-// Keys: Documents\Gwen\daytrack.json, the file Gwen's bridge already keeps ({"key", "sync_code"}), plus "anthropicKey"
-// and optionally "gwenBorn" (YYYY-MM-DD, for her milestones)
+// Documents\Gwen\daytrack.json, which Gwen's own program keeps too: {"key", "anthropicKey"}
 function loadKeys(file) {
   let k = {};
-  try { k = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { console.warn('No keys file at', file); }
+  try { k = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { console.warn('No keys at', file); }
   if (k.gwenKey || k.key) process.env.GWEN_KEY = k.gwenKey || k.key;
   if (k.anthropicKey) process.env.ANTHROPIC_API_KEY = k.anthropicKey;
-  if (k.gwenBorn) process.env.GWEN_BORN = k.gwenBorn;
-  process.env.DT_GWEN_DIR = path.dirname(file); // Documents\Gwen: Start-Gwen.bat and the daily backup
+  process.env.DT_GWEN_DIR = path.dirname(file);
 }
 
-// Once a day: everything into Documents\Gwen\daytrack-backup\daytrack-YYYY-MM-DD.json, last 7 kept
-async function dailyBackup(dump) {
-  const dir = path.join(process.env.DT_GWEN_DIR, 'daytrack-backup'), d = new Date();
-  const file = path.join(dir, `daytrack-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`);
-  if (fs.existsSync(file)) return;
-  fs.mkdirSync(dir, {recursive: true});
-  fs.writeFileSync(file + '.tmp', JSON.stringify(await dump()));
+// Once a day everything goes into Documents\Gwen\daytrack-backup\daytrack-YYYY-MM-DD.json. The last 7 are kept.
+function dailyBackup(dataDir, dir) {
+  const d = new Date(), p2 = n => String(n).padStart(2, '0'), file = path.join(dir, `daytrack-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.json`);
+  if (fs.existsSync(file) || !fs.existsSync(dataDir)) return;
+  const all = { at: d.toISOString() };
+  for (const store of fs.readdirSync(dataDir)) {
+    if (store === 'daytrack-files') continue; // sent to the phone, up to 20 MB each
+    all[store] = {};
+    for (const f of fs.readdirSync(path.join(dataDir, store))) if (f.endsWith('.json') && !f.startsWith('file-')) {
+      try { all[store][decodeURIComponent(f.slice(0, -5))] = JSON.parse(fs.readFileSync(path.join(dataDir, store, f), 'utf8')); } catch (e) { console.error('Backup:', store, f, e.message); }
+    }
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file + '.tmp', JSON.stringify(all));
   fs.renameSync(file + '.tmp', file);
-  const old = fs.readdirSync(dir).filter(f => /^daytrack-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(0, -7);
-  for (const f of old) fs.rmSync(path.join(dir, f), {force: true});
+  for (const old of fs.readdirSync(dir).filter(f => /^daytrack-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(0, -7)) fs.rmSync(path.join(dir, old));
 }
 
-// hooks (from main.js): {version, update(fromPhone), panel()} for the pc endpoint
-async function start({dataDir, keysFile, fnDir, hooks}) {
+// hooks: {version, update}, from main.js
+async function start({ dataDir, keysFile, serverDir, hooks }) {
   loadKeys(keysFile);
   globalThis.dtStore = fileStore(dataDir);
-  globalThis.dtHooks = hooks || {};
-  const fns = {};
-  for (const n of NAMES) fns[n] = (await import(pathToFileURL(path.join(fnDir, n + '.mjs')).href)).default;
+  globalThis.dtHooks = hooks;
+  const load = f => import(pathToFileURL(path.join(serverDir, f)).href), fns = {};
+  for (const n of ['sync', 'gwen', 'pc']) fns[n] = (await load(`functions/${n}.mjs`)).default;
+  const { checkIn } = await load('lib/gwen.mjs');
 
-  // First time a sync code shows up here, bring its data over from the old server
-  const sync = fns.sync;
-  fns.sync = async req => {
-    const code = new URL(req.url).searchParams.get('code');
-    const store = globalThis.dtStore('daytrack-sync');
-    if (req.method === 'GET' && /^[a-f0-9]{32}$/.test(code || '') && !(await store.get(code))) {
-      try {
-        const r = await fetch(`${OLD_SERVER}/.netlify/functions/sync?code=${code}`, {signal: AbortSignal.timeout(8000)});
-        const d = r.ok && await r.json();
-        if (d) await store.setJSON(code, d);
-      } catch (e) { console.warn('Old sync data not reachable:', e.message); }
+  async function answer(req, url, body) {
+    const call = fn => fn(new Request('http://localhost' + url.pathname + url.search, { method: req.method, headers: { 'Content-Type': 'application/json' }, body }));
+    const name = (url.pathname.match(/^\/(?:\.netlify\/functions|api)\/([a-z]+)$/) || [])[1];
+    if (Object.hasOwn(fns, name)) return call(fns[name]);
+    // The public door: only codes that are already here, so nobody outside can start one
+    if (/^(?:\/sync){1,2}\/?$/.test(url.pathname)) {
+      let code = url.searchParams.get('code');
+      if (!code) try { code = JSON.parse(body).code; } catch (e) { /* no code */ }
+      if (/^[a-f0-9]{32}$/.test(code || '') && await globalThis.dtStore('daytrack-sync').get(code)) return call(fns.sync);
     }
-    return sync(req);
-  };
-
+    if (url.pathname.startsWith('/pc/')) return fetch(GWEN + url.pathname.slice(3) + url.search, { method: req.method, headers: { 'Content-Type': 'application/json' }, body });
+    return new Response('Not found', { status: 404 });
+  }
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
-      const url = new URL(req.url.replace(/^\/dt(?=\/)/, ''), 'http://localhost');
-      // What comes through the public Funnel doors (/sync, /s) is small: cap it so nobody outside can fill the PC's memory
-      const cap = /^\/(?:sync|s)(?:\/|$)/.test(url.pathname) ? 5e6 : Infinity;
-      const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await new Promise((ok, fail) => {
-        const parts = []; let size = 0;
-        req.on('data', c => { if ((size += c.length) > cap) { req.destroy(); fail(new Error('Body too big')); } else parts.push(c); });
-        req.on('end', () => ok(Buffer.concat(parts))); req.on('error', fail);
-      });
-      let r;
-      const fn = url.pathname.match(/^\/(?:\.netlify\/functions|api)\/([a-z-]+)$/);
-      // A shared list's own page, for people without DayTrack (Tailscale Funnel passes only /s/ through, on port 8443)
-      const shared = url.pathname.match(/^(?:\/s)?\/s\/([a-f0-9]{32})(\/data)?\/?$/);
-      // Sync for the phone without Tailscale on it (Funnel passes /sync through on port 8443). Only codes already
-      // synced here, so nobody outside can start new ones or pull old ones from the old server.
-      const pub = url.pathname.match(/^(?:\/sync)?\/sync\/?$/);
-      if (pub) {
-        const code = url.searchParams.get('code') || (() => { try { return JSON.parse(body).code; } catch (_) { return ''; } })();
-        r = /^[a-f0-9]{32}$/.test(code || '') && await globalThis.dtStore('daytrack-sync').get(code)
-          ? await sync(new Request('http://localhost/' + url.search, {method: req.method, headers: {'Content-Type': 'application/json'}, body})) : new Response('Not found', {status: 404});
-      } else if (shared) r = await fns.share(new Request(`http://localhost/?code=${shared[1]}${shared[2] ? '' : '&page=1'}`, {method: req.method === 'POST' && shared[2] ? 'POST' : 'GET', headers: {'Content-Type': 'application/json'}, body: req.method === 'POST' && shared[2] ? JSON.stringify({items: (() => { try { return JSON.parse(body).items; } catch (_) { return []; } })()}) : undefined})); // items only: no renaming or unsharing from outside
-      else if (fn && fns[fn[1]]) r = await fns[fn[1]](new Request('http://localhost' + url.pathname + url.search, {method: req.method, headers: {'Content-Type': req.headers['content-type'] || 'application/json'}, body}));
-      else if (url.pathname.startsWith('/pc/')) {
-        // Gwen's bridge, for the phone app (its web page can't call her directly)
-        const headers = {...req.headers}; delete headers.host; delete headers.origin;
-        r = await fetch(BRIDGE + url.pathname.slice(3) + url.search, {method: req.method, headers, body});
-      } else r = new Response('Not found', {status: 404});
-      const h = Object.fromEntries([...r.headers].filter(([k]) => !/^(access-control-|content-encoding|content-length|transfer-encoding|connection)/i.test(k)));
-      res.writeHead(r.status, {...h, ...CORS});
+      const url = new URL(req.url.replace(/^\/dt(?=\/)/, ''), 'http://localhost'), most = url.pathname.startsWith('/sync') ? 5e6 : 40e6;
+      const parts = []; let size = 0;
+      for await (const c of req) { if ((size += c.length) > most) { res.writeHead(413, { ...CORS, Connection: 'close' }); return res.end(); } parts.push(c); }
+      const r = await answer(req, url, size ? Buffer.concat(parts) : undefined);
+      res.writeHead(r.status, { ...Object.fromEntries([...r.headers].filter(([k]) => /^(content-(type|disposition)|cache-control|x-content-type-options)$/i.test(k))), ...CORS });
       res.end(Buffer.from(await r.arrayBuffer()));
     } catch (e) {
-      console.error('Server error:', e.message);
+      console.error('Server:', req.url.split('?')[0], e.message);
       if (!res.headersSent) res.writeHead(502, CORS);
       res.end();
     }
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(PORT, '127.0.0.1', ok));
 
-  // Reminders and Gwen's texts, every minute like on Netlify
-  const tick = () => fns['check-reminders'](new Request('http://localhost/', {method: 'POST'})).catch(e => console.error('Reminders:', e.message));
-  setInterval(tick, 60000);
-  tick();
-  const {dump} = await import(pathToFileURL(path.join(fnDir, 'backup.mjs')).href);
-  const backup = () => dailyBackup(dump).catch(e => console.error('Backup:', e.message));
-  setInterval(backup, 3600e3);
-  setTimeout(backup, 60e3);
-  return {fns, server};
+  const backup = () => { try { dailyBackup(dataDir, path.join(process.env.DT_GWEN_DIR, 'daytrack-backup')); } catch (e) { console.error('Backup:', e.message); } };
+  setTimeout(backup, 6e4); setInterval(backup, 36e5);
+  setInterval(() => checkIn().catch(e => console.error('Gwen\'s text:', e.message)), 3e5);
+  return server;
 }
 
-module.exports = {start, fileStore, PORT};
+module.exports = { start, PORT, dailyBackup };

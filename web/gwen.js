@@ -99,7 +99,7 @@ async function think() {
     if (j.text) return { text: j.text, did: j.did };
   }
   if (hasKit()) return claude(messages, system);
-  const r = await api('gwen', { body, ms: 30000 }), j = await r.json().catch(() => ({}));
+  const r = await api('gwen', { body, ms: 60000 }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || T('Gwen can\'t answer right now.'));
   return j;
 }
@@ -118,15 +118,23 @@ export async function ask(text) {
   talk.busy = false; chat.push(out); saveChat(); show();
   return out;
 }
-// Texts she sent as notifications while the app was closed
+// ── Texts she sends first ──
+// They wait on the PC. The phone app looks every 15 minutes while this page is closed, so it has to know where, and after which one.
+export function tellPhone() {
+  if (!cfg().after) setCfg({ after: Date.now() });
+  if (N) N.setServer(pcUrl() ? pcUrl() + '/dt' : '', cfg().key, String(cfg().after));
+}
 export async function pullTexts() {
   if (!N || !cfg().key || !pcUrl()) return;
   try {
     await pullKit();
-    const r = await api('gwen', { body: { key: cfg().key, inbox: N.id() }, ms: 10000 }), { messages } = await r.json();
-    if (messages && messages.length) { chat.push(...messages.map(m => ({ role: 'assistant', content: String(m.text || '') }))); saveChat(); show(); }
-  } catch (e) { /* the PC is off: they wait there */ }
+    const r = await api('gwen', { body: { key: cfg().key, after: cfg().after }, ms: 10000 }), { messages = [] } = await r.json(), fresh = messages.filter(m => m.at > cfg().after);
+    if (!fresh.length) return;
+    chat.push(...fresh.map(m => ({ role: 'assistant', content: String(m.text), ...(m.file ? { file: m.file } : {}) })));
+    setCfg({ after: fresh[fresh.length - 1].at }); tellPhone(); saveChat(); show();
+  } catch (e) { /* the PC is off */ }
 }
+export const fileUrl = f => `${pcUrl()}/dt/.netlify/functions/pc?file=${f.id}`; // "send this to my phone"
 
 // ── Voice: you talk, she talks. You type, she types. ──
 const SR = !EXE && !N && (window.SpeechRecognition || window.webkitSpeechRecognition);

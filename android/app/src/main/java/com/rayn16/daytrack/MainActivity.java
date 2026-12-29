@@ -336,9 +336,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void keyboard() { runOnUiThread(() -> { web.requestFocus(); getWindow().getInsetsController().show(WindowInsets.Type.ime()); }); }
 
-        @JavascriptInterface public String id() { return Phone.id(c); }
-
-        @JavascriptInterface public void setServer(String url) { Phone.prefs(c).edit().putString("server", url).apply(); }
+        // Where to look for Gwen's texts, with what key, and the time of the last one the page has
+        @JavascriptInterface public void setServer(String url, String key, String after) {
+            Phone.prefs(c).edit().putString("server", url).putString("key", key).putLong("after", Math.max(Phone.prefs(c).getLong("after", 0), Long.parseLong(after))).apply();
+        }
 
         @JavascriptInterface public void words(String json) { Phone.prefs(c).edit().putString("words", json).apply(); }
 

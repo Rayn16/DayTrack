@@ -5,9 +5,9 @@ name: Desktop app
 on:
   push:
     branches: [main]
-    paths: ['desktop/**', 'netlify/**', 'index.html', 'gwen-games.js', 'levels.js', 'levels.css', 'boss.ogg', 'life.js', 'ar.js', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'netlify/**', 'web/**', '.github/workflows/desktop.yml']
   pull_request:
-    paths: ['desktop/**', 'netlify/**', 'index.html', 'gwen-games.js', 'levels.js', 'levels.css', 'boss.ogg', 'life.js', 'ar.js', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'netlify/**', 'web/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm test
       # Version 1.0.<build>: the app compares its build with the release's to know an update is out
       - run: npm pkg set version=1.0.${{ github.run_number }}
       - run: npm run dist

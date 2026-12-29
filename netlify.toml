@@ -1,8 +1,5 @@
 [build]
-  publish = "."
+  publish = "web"
 
 [functions]
   node_bundler = "esbuild"
-
-[functions."check-reminders"]
-  schedule = "* * * * *"

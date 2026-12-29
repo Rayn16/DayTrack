@@ -5,11 +5,13 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -35,17 +37,24 @@ public class PollReceiver extends BroadcastReceiver {
     }
 
     private static void texts(Context c) {
-        String pc = Phone.prefs(c).getString("server", "");
-        if (pc.isEmpty()) return;
+        SharedPreferences p = Phone.prefs(c);
+        String pc = p.getString("server", ""), key = p.getString("key", "");
+        if (pc.isEmpty() || key.isEmpty()) return;
         try {
-            HttpURLConnection h = (HttpURLConnection) new URL(pc + "/.netlify/functions/outbox?auth=" + Phone.id(c)).openConnection();
+            HttpURLConnection h = (HttpURLConnection) new URL(pc + "/.netlify/functions/gwen").openConnection();
             h.setConnectTimeout(8000);
             h.setReadTimeout(8000);
+            h.setDoOutput(true);
+            h.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream out = h.getOutputStream()) {
+                out.write(new JSONObject().put("key", key).put("after", p.getLong("after", 0)).toString().getBytes(StandardCharsets.UTF_8));
+            }
             try (InputStream in = h.getInputStream()) {
-                JSONArray a = new JSONArray(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                JSONArray a = new JSONObject(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getJSONArray("messages");
                 for (int i = 0; i < a.length(); i++) {
                     JSONObject m = a.getJSONObject(i);
-                    if (m.optBoolean("gwen")) Phone.show(c, Phone.GWEN, "gwen", Phone.note(c, Phone.GWEN, "Gwen", m.optString("body"), "gwen"));
+                    Phone.show(c, Phone.GWEN, "gwen", Phone.note(c, Phone.GWEN, "Gwen", m.getString("text"), "gwen"));
+                    p.edit().putLong("after", m.getLong("at")).apply();
                 }
             } finally { h.disconnect(); }
         } catch (Exception ignored) { } // the PC is off: they wait there
