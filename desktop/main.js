@@ -1,6 +1,6 @@
 // DayTrack for Windows: the same pages as the phone, with their files inside the exe. It is also the DayTrack server (server.js),
 // so it starts with Windows and keeps running next to the clock when its window is closed.
-const { app, BrowserWindow, Tray, Menu, Notification, protocol, shell, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, net, protocol, session, shell, globalShortcut, screen } = require('electron');
 const fs = require('fs'), path = require('path');
 const { spawn } = require('child_process');
 const server = require('./server');
@@ -9,7 +9,7 @@ const WEB = path.join(__dirname, 'web'), ICON = path.join(__dirname, 'icon.ico')
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const HIDDEN = path.join(app.getPath('userData'), 'start-hidden'); // left by an update that should come back without a window
 const build = Number(app.getVersion().split('.')[2]) || 0; // the version is 1.0.<GitHub build>, set when the release is built
-let win, panel, tray, serving = false, quitting = false, newest = 0;
+let win, panel, tray, serving = false, quitting = false, updating = false, newest = 0;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -40,7 +40,7 @@ function togglePanel() {
 // The "desktop" release on GitHub says which build it is
 async function checkUpdate() {
   try {
-    const r = await fetch('https://api.github.com/repos/Rayn16/DayTrack/releases/tags/desktop', { headers: { 'User-Agent': 'DayTrack' } });
+    const r = await net.fetch('https://api.github.com/repos/Rayn16/DayTrack/releases/tags/desktop');
     const n = Number(((await r.json()).body || '').match(/Build (\d+)/)?.[1]) || 0;
     if (n <= build || n === newest) return;
     newest = n; menu();
@@ -48,20 +48,35 @@ async function checkUpdate() {
     note.on('click', () => update(false)); note.show();
   } catch (e) { console.warn('Update check:', e.message); }
 }
-// The installer closes this app, installs over it and starts it again (--force-run)
-async function update(hidden) {
-  try {
-    const r = await fetch(`${RELEASES}/download/desktop/DayTrack-Setup.exe`);
-    if (!r.ok) throw new Error('GitHub said ' + r.status);
-    const setup = path.join(app.getPath('temp'), 'DayTrack-Setup.exe');
-    fs.writeFileSync(setup, Buffer.from(await r.arrayBuffer()));
-    if (hidden) fs.writeFileSync(HIDDEN, ''); // asked for by the phone, maybe during a game: no window
-    spawn(setup, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
-    quitting = true; app.quit();
-  } catch (e) {
-    console.error('Update:', e.message);
-    new Notification({ title: 'The DayTrack update did not work', body: `${e.message}. Try again from the menu next to the clock.` }).show();
-  }
+// Electron's own downloader gets the installer, because it goes on by itself where a lost connection stopped it.
+// The installer closes this app, installs over it and starts it again (--force-run).
+function update(hidden) {
+  if (updating) return;
+  updating = true;
+  const url = `${RELEASES}/download/desktop/DayTrack-Setup.exe`, setup = path.join(app.getPath('temp'), 'DayTrack-Setup.exe'), from = session.fromPartition('update');
+  from.once('will-download', (_, item) => {
+    let tries = 0;
+    item.setSavePath(setup);
+    item.on('updated', (_, state) => {
+      if (win) win.setProgressBar(item.getPercentComplete() / 100); // on its button in the taskbar
+      if (state !== 'interrupted') return;
+      if (tries++ < 20) setTimeout(() => item.resume(), 3000); else item.cancel(); // no internet for a minute
+    });
+    item.once('done', (_, state) => {
+      if (win) win.setProgressBar(-1);
+      const failed = () => {
+        updating = false;
+        const note = new Notification({ title: 'The DayTrack update did not work', body: 'Click to get it in your browser.' });
+        note.on('click', () => shell.openExternal(url)); note.show();
+      };
+      if (state !== 'completed') return failed();
+      if (hidden) fs.writeFileSync(HIDDEN, ''); // asked for by the phone, maybe during a game: no window
+      const run = spawn(setup, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+      run.once('error', failed);
+      run.once('spawn', () => { run.unref(); quitting = true; app.quit(); });
+    });
+  });
+  from.downloadURL(url);
 }
 function menu() {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open DayTrack', click: show }, { label: 'Today (Ctrl+Alt+D)', click: togglePanel },
