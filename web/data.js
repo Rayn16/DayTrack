@@ -175,3 +175,7 @@ export const CITIES=[
   ['Tabuk',28.3838,36.555],['Buraidah',26.326,43.975],['Hail',27.5114,41.7208],['Jazan',16.8892,42.5511],
   ['Yanbu',24.0895,38.0618],['Najran',17.4933,44.1277],
 ];
+
+// What the phone app says by itself (Phone.word in android/). It gets these in the app's language.
+export const PHONE = ['Reminders', 'Prayer times', 'Done', '10 min', 'Tomorrow', 'Boss fights', 'Boss fights, quiet', 'Walks', 'Walk', 'Recording your route', 'Unlock DayTrack',
+  'Hey Gwen, listening', 'Hey Gwen, she answers', 'Say “Hey Gwen” any time', 'Turn off', 'Getting ready, a one-time 40 MB download…', 'Couldn\'t get ready, trying again soon', 'Gwen\'s here', 'Tap to talk'];

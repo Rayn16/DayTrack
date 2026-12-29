@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The same colours as web/app.css -->
 <resources>
-    <color name="primary">#6C63FF</color>
-    <color name="background">#F5F4FF</color>
+    <color name="page">#FFFFFF</color>
+    <color name="track">#C8412B</color>
+    <color name="icon">#C8412B</color>
 </resources>

@@ -212,6 +212,11 @@ export function prayers(day, lat, lon) {
   const hours = { Fajr: at(18.5, 5 / 24, true), Dhuhr: mid(.5), Asr: shadow(13 / 24), Maghrib: sunset, Isha: sunset + (isRamadan(day) ? 2 : 1.5) };
   return PRAYERS.map(name => ({ name, min: Math.round(fix(hours[name] + shift, 24) * 60) % 1440 }));
 }
+// From a prayer's time until 20 minutes later. The boss makes no noise then.
+export function praying(ms, loc) {
+  const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes();
+  return !!loc && prayers(ymd(d), loc.lat, loc.lon).some(p => m >= p.min && m < p.min + 20);
+}
 export function isRamadan(day) {
   try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { month: 'numeric', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z')) === '9'; } catch (e) { return false; }
 }
@@ -300,17 +305,18 @@ export function plan(D, { quiet = {}, prayer = {}, habits = true, evening = '21:
   if (habits) for (const x of D.tasks) {
     const r = x.reminder;
     if (!r || (!x.recurring && x.done.length)) continue;
-    items[x.id] = { title: x.name, task: x.id, body: x.recurring ? t('Still open today') : r.before ? t('Today at {0}', time(r.time)) : t('It\'s time') };
+    const early = +r.before || 0, say = x.recurring ? t('Still open today') : !early ? t('It\'s time') : early > mins(r.time) ? t('Tomorrow at {0}', time(r.time)) : t('Today at {0}', time(r.time));
+    items[x.id] = { title: x.name, body: say, task: true, once: !x.recurring };
     for (const day of all) {
       if (did(x, day) || (x.recurring ? !isOn(x, day) : x.date && x.date !== day)) continue;
       if (r.type === 'interval') { const step = +r.h * 60 + +r.m; for (let m = wake; m < end; m += step) put(day, m, x.id); }
-      else put(day, mins(r.time) - (x.recurring ? 0 : +r.before || 0), x.id);
+      else put(day, mins(r.time) - (x.recurring ? 0 : early), x.id);
     }
   }
   // One look at the lanes in the evening. The phone fills in which ones are still open, or stays quiet when none are.
   if (evening && lanes(D).length) { items.open = { title: t('Still open today'), body: '', open: true }; all.forEach(day => put(day, mins(evening), 'open')); }
   if (prayer.remind && prayer.loc) for (const day of all) for (const p of prayers(day, prayer.loc.lat, prayer.loc.lon)) {
-    items['p' + p.name] = { title: t(p.name), body: t('Time to pray') }; put(day, p.min, 'p' + p.name);
+    items['p' + p.name] = { title: t(p.name), body: t('Time to pray'), prayer: true }; put(day, p.min, 'p' + p.name);
   }
   at.sort((a, b) => a[0] - b[0]);
   if (at.length) { items.last = { title: 'DayTrack', body: t('Open DayTrack once so your reminders keep coming') }; at.push([stamp(plus(day0, days), mins('19:00')), 'last']); }

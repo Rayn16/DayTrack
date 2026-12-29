@@ -1,7 +1,7 @@
 // The shell: puts a screen on the page, handles every tap, sets the alerts, and talks to the phone.
 import { D, N, EXE, PANEL, api, backup, joinSync, link, load, pcUrl, peek, place, read, readBackup, restore, save, say, startSync, stopSync, upgrade, wakeSync, write } from './store.js';
-import { amount, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
-import { CITIES, PATHS } from './data.js';
+import { amount, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, praying, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
+import { CITIES, PATHS, PHONE } from './data.js';
 import { T, isAr, clockText, dateText, mmss, timeOf } from './i18n.js';
 import * as gwen from './gwen.js';
 import * as walk from './walk.js';
@@ -60,7 +60,7 @@ function render() {
     shown = location.hash; toEnd();
   }
   const color = getComputedStyle(document.documentElement).backgroundColor;
-  if (color !== bar) { bar = color; document.querySelector('meta[name=theme-color]').content = color; if (N && N.bars) N.bars(...color.match(/\d+/g).slice(0, 3).map(Number)); }
+  if (color !== bar) { bar = color; document.querySelector('meta[name=theme-color]').content = color; if (N) N.bars(...color.match(/\d+/g).slice(0, 3).map(Number)); }
 }
 let due = false;
 const draw = () => { if (!due) { due = true; queueMicrotask(() => { due = false; render(); }); } };
@@ -117,7 +117,7 @@ function sure(text, yes) {
 const buzz = ms => { if (N && navigator.vibrate) navigator.vibrate(ms); };
 
 // ── Taps ──
-const toAdd = () => document.querySelector('.add input')?.focus();
+const toAdd = () => { document.querySelector('.add input')?.focus(); if (N) N.keyboard(); };
 function addTyped(habit) {
   if (!ui.typed.trim()) return;
   const p = parse(ui.typed, new Date(), place() && S.pray);
@@ -205,7 +205,10 @@ const act = {
   checkUpdate() { checkUpdate(true); },
   update() { if (N) N.update(); else { fetch('/__dt/update', { method: 'POST' }).catch(() => {}); say(T('Downloading. DayTrack restarts by itself.')); } },
   syncNow() { wakeSync().then(ok => say(ok ? T('Synced just now') : T('Your PC is not answering. It may be off or asleep.'))); },
-  copyCode() { navigator.clipboard.writeText(link.code).then(() => say(T('Copied. Keep it to yourself: it opens all your data.')), () => say(T('Copying did not work.'))); },
+  async copyCode() {
+    try { if (N) N.copy(link.code); else await navigator.clipboard.writeText(link.code); } catch (e) { return say(T('Copying did not work.')); }
+    say(T('Copied. Keep it to yourself: it opens all your data.'));
+  },
   async stopSync() { if (await sure(T('Stop syncing this device? What is on it stays.'), T('Stop syncing'))) { stopSync(); draw(); } },
   startSync() { startSync().then(draw); },
   async pcDo(_, action) {
@@ -293,7 +296,7 @@ function arm() { clearTimeout(later); later = setTimeout(armNow, 400); }
 function armNow() {
   const a = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, day = today(), now = Date.now();
   const p = plan(D, { quiet: read('dt_quiet', {}), prayer: { remind: read('dt_prayer', {}).remind, loc: place() }, habits: a.habits, evening: a.evening, t: T, time: clockText });
-  const bosses = Array.from({ length: 14 }, (_, i) => boss(D.player, plus(day, i))).filter(b => b && b.until > now && !b.won && !b.off).map(b => ({ at: b.at, until: b.until, title: T(b.name), body: T('{0} before it stops', T(b.task)) }));
+  const bosses = Array.from({ length: 14 }, (_, i) => boss(D.player, plus(day, i))).filter(b => b && b.until > now && !b.won && !b.off).map(b => ({ at: b.at, until: b.until, title: T(b.name), body: T('{0} before it stops', T(b.task)), quiet: praying(b.at, place()) }));
   if (N) { N.reminders(JSON.stringify(p)); N.bosses(JSON.stringify(bosses)); N.widget(JSON.stringify(widget())); return; }
   if (PANEL || !('Notification' in window) || Notification.permission !== 'granted') return;
   bosses.forEach((b, i) => { p.items['b' + i] = b; if (b.at > now) p.at.push([b.at, 'b' + i]); });
@@ -310,7 +313,7 @@ function widget() {
   const day = today(), here = place();
   return {
     day, ar: isAr(), rest: T('Rest'), empty: T('No habits yet'), more: T('{0} more', '{0}'),
-    lanes: lanes(D).map(t => ({ id: t.id, name: t.name, days: t.days, done: did(t, day) ? (tickedAt(D, t, day) ? clockText(timeOf(tickedAt(D, t, day)), true) : '✓') : '', share: share(t, day), count: !!t.count && !t.steps })),
+    lanes: lanes(D).map(t => ({ id: t.id, name: t.name, days: t.days, done: did(t, day) ? (tickedAt(D, t, day) ? clockText(timeOf(tickedAt(D, t, day)), true) : '✓') : '', share: share(t, day), steps: !!t.steps })),
     names: Array.from({ length: 7 }, (_, i) => dateText(plus('2026-01-04', i), { weekday: 'long' })),
     prayers: here ? Array.from({ length: 30 }, (_, i) => plus(day, i)).flatMap(d => prayers(d, here.lat, here.lon).map(p => [new Date(d + 'T00:00:00').setMinutes(p.min), `${T(p.name)} ${clockText(p.min)}`])) : [],
   };
@@ -326,7 +329,7 @@ function takeActions() {
     if (!t) continue;
     if (a.action === 'done' && !did(t, a.date)) { tick(D, t, a.date, true, a.at || Date.now()); n++; }
     if (a.action === 'undo' && did(t, a.date)) { tick(D, t, a.date, false); n++; }
-    if (a.action === 'tomorrow' && !t.recurring && !t.done.length) { t.date = plus(a.date, 1); n++; }
+    if (a.action === 'tomorrow' && !t.recurring && !t.done.length) { t.date = plus(t.date || a.date, a.days || 1); n++; }
   }
   if (n) save();
 }
@@ -430,7 +433,9 @@ document.documentElement.lang = isAr() ? 'ar' : 'en'; document.documentElement.d
 document.documentElement.dataset.look = S.look();
 load(); upgrade(); arrive(); walk.resume();
 if (lockOn()) { locked = true; unlock(); }
+if (N) N.words(JSON.stringify(Object.fromEntries(PHONE.map(s => [s, T(s)]))));
 render(); server(); resume(); pcState();
 if (/[?&]talk=1/.test(location.search)) gwen.converse(true);
 if (PANEL || /[?&]add=1/.test(location.search)) toAdd();
 if (!N && !EXE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if (N) N.ready();

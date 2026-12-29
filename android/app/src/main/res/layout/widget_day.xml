@@ -1,43 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget: Gwen and today's count on top, then up to six of today's tasks (DayWidget fills it) -->
+<!-- The home screen widget: the day and the next prayer, then a lane for each habit (DayWidget fills it) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="@drawable/widget_card">
-    <LinearLayout android:id="@+id/head" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp"
-        android:background="@drawable/widget_head">
-        <ImageView android:id="@+id/face" android:layout_width="32dp" android:layout_height="32dp"
-            android:scaleType="centerCrop" android:src="@mipmap/ic_launcher" android:contentDescription="Gwen" />
-        <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginLeft="10dp" android:text="Today" android:textColor="#FFFFFFFF"
-            android:textSize="16sp" android:textStyle="bold" />
+    android:orientation="vertical" android:background="@drawable/widget" android:clipToOutline="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+        android:gravity="center_vertical" android:paddingStart="20dp" android:paddingEnd="20dp">
+        <TextView android:id="@+id/day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/app_name" android:textColor="#FFF" android:textSize="24sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" />
+        <TextView android:id="@+id/prayer" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#FFF" android:textSize="15sp" android:maxLines="1" />
     </LinearLayout>
-    <!-- Level bar, HP and today's boss (from the Level tab) -->
-    <LinearLayout android:id="@+id/lvl" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="6dp" android:visibility="gone">
-        <TextView android:id="@+id/lvl_text" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textStyle="bold" android:textColor="#FF7C3AED" />
-        <ProgressBar android:id="@+id/lvl_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
-            android:layout_height="6dp" android:layout_marginTop="3dp" android:max="100" android:progress="0" android:progressTint="#FFF59E0B" />
-        <TextView android:id="@+id/boss_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
-            android:maxLines="1" android:ellipsize="end" android:textSize="12sp" android:textColor="#FF555555" />
-    </LinearLayout>
-    <TextView android:id="@+id/row0" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
-    <TextView android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
-    <TextView android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
-    <TextView android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
-    <TextView android:id="@+id/row4" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
-    <TextView android:id="@+id/row5" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingLeft="12dp" android:paddingRight="12dp" android:paddingTop="5dp" android:paddingBottom="5dp"
-        android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textColor="#FF222222" android:visibility="gone" />
+    <LinearLayout android:id="@+id/lanes" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
 </LinearLayout>

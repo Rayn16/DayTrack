@@ -1,6 +1,5 @@
 package com.rayn16.daytrack;
 
-import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -9,97 +8,81 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
-import android.media.AudioManager;
 import android.net.Uri;
-import android.os.Build;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-// The daily surprise boss: at its time the phone rings like an alarm (louder than silent mode, again and again)
-// until he opens DayTrack or the fight's time runs out. The app gives the next few bosses: [{at, until, title, body}].
+// The daily boss: at its time the phone rings like an alarm, also on silent, for a minute or until DayTrack is opened.
+// After that a quiet notification stays until the time is up. The page sends the next bosses: [{at, until, title, body, quiet}]
 public class BossAlarm extends BroadcastReceiver {
-    static final String CHANNEL = "boss_battle"; // a channel keeps its first sound, so new sound = new channel
-    static final int ID = 7;
+    private static final String LOUD = "boss_battle", QUIET = "boss_quiet"; // a channel keeps its first sound, so a new sound needs a new name
+    private static final int ID = 7;
 
     static void set(Context c, String json) {
-        Poller.prefs(c).edit().putString("boss", json == null ? "[]" : json).apply();
+        Phone.prefs(c).edit().putString("boss", json).apply();
         schedule(c);
     }
 
     static void stop(Context c) { c.getSystemService(NotificationManager.class).cancel(ID); }
 
-    // The first boss that hasn't rung yet and isn't over
-    private static JSONObject next(Context c, boolean dueNow) {
-        long now = System.currentTimeMillis(), rung = Poller.prefs(c).getLong("bossRung", 0);
-        JSONObject best = null;
-        try {
-            JSONArray a = new JSONArray(Poller.prefs(c).getString("boss", "[]"));
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject b = a.getJSONObject(i);
-                long at = b.optLong("at"), until = b.optLong("until");
-                if (at <= rung || until <= now || (dueNow && at > now + 5000)) continue;
-                if (best == null || at < best.optLong("at")) best = b;
-            }
-        } catch (Exception ignored) { }
-        return best;
+    // The first boss that hasn't rung and isn't over. due: only one that's here now
+    private static JSONObject next(Context c, boolean due) {
+        long now = System.currentTimeMillis(), rung = Phone.prefs(c).getLong("bossRung", 0);
+        JSONArray a = Phone.list(c, "boss");
+        JSONObject first = null;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject b = a.optJSONObject(i);
+            long at = b.optLong("at");
+            if (at > rung && b.optLong("until") > now && !(due && at > now + 1000) && (first == null || at < first.optLong("at"))) first = b;
+        }
+        return first;
     }
 
     static void schedule(Context c) {
-        AlarmManager am = c.getSystemService(AlarmManager.class);
-        PendingIntent pi = PendingIntent.getBroadcast(c, ID, new Intent(c, BossAlarm.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        am.cancel(pi);
+        PendingIntent pi = PendingIntent.getBroadcast(c, ID, new Intent(c, BossAlarm.class), Phone.UPDATE);
         JSONObject b = next(c, false);
-        if (b == null) return;
-        long at = Math.max(System.currentTimeMillis() + 1000, b.optLong("at"));
-        if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-        else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        if (b != null) Phone.alarm(c, b.optLong("at"), pi); else pi.cancel();
     }
 
     @Override
     public void onReceive(Context c, Intent i) {
-        Context app = c.getApplicationContext();
-        JSONObject b = next(app, true);
-        if (b != null) {
-            Poller.prefs(app).edit().putLong("bossRung", b.optLong("at")).apply();
-            ring(app, b);
+        if (i.getAction() != null) { // a minute later
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == ID) {
+                Notification n = s.getNotification();
+                nm.cancel(ID);
+                show(c, String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE)), String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TEXT)), i.getLongExtra("until", 0), false);
+            }
+            return;
         }
-        DayWidget.refresh(app); // the widget's boss line flips to "here"
-        schedule(app);
+        JSONObject b = next(c, true);
+        if (b != null) {
+            Phone.prefs(c).edit().putLong("bossRung", b.optLong("at")).apply();
+            long until = b.optLong("until");
+            show(c, b.optString("title"), b.optString("body"), until, !b.optBoolean("quiet"));
+            Phone.alarm(c, System.currentTimeMillis() + 60000, PendingIntent.getBroadcast(c, ID, new Intent(c, BossAlarm.class).setAction("hush").putExtra("until", until), Phone.UPDATE));
+        }
+        schedule(c);
     }
 
-    private static void ring(Context c, JSONObject b) {
-        Uri sound = Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.boss_battle); // battle drums, not the ringtone
-        long[] buzz = {0, 900, 250, 900, 250, 900, 250, 1500};
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "Boss fights", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("Rings like an alarm when a daily boss appears");
-            ch.setSound(sound, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            ch.enableVibration(true);
-            ch.setVibrationPattern(buzz);
-            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
-            c.getSystemService(NotificationManager.class).deleteNotificationChannel("boss"); // the old one that used the ringtone
+    private static void show(Context c, String title, String body, long until, boolean loud) {
+        long left = until - System.currentTimeMillis();
+        if (left <= 0) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel ch = new NotificationChannel(loud ? LOUD : QUIET, Phone.word(c, loud ? "Boss fights" : "Boss fights, quiet"), loud ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_LOW);
+        if (loud) {
+            ch.setSound(Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.boss_battle), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            ch.setVibrationPattern(new long[]{0, 900, 250, 900, 250, 900, 250, 1500});
         }
-        Intent open = new Intent(c, MainActivity.class).putExtra("boss", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(c, ID, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        long left = b.optLong("until") - System.currentTimeMillis();
-        Notification.Builder n = (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c))
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(b.optString("title", "⚔️ A boss appeared!"))
-                .setContentText(b.optString("body"))
-                .setStyle(new Notification.BigTextStyle().bigText(b.optString("body")))
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setPriority(Notification.PRIORITY_MAX)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .setFullScreenIntent(pi, true)
-                .addAction(new Notification.Action.Builder(null, "⚔️ Fight", pi).build());
-        if (left > 0 && Build.VERSION.SDK_INT >= 26) n.setTimeoutAfter(left);
-        if (Build.VERSION.SDK_INT < 26) n.setSound(sound, AudioManager.STREAM_ALARM).setVibrate(buzz);
-        Notification note = n.build();
-        note.flags |= Notification.FLAG_INSISTENT; // sound and buzz repeat until it's opened or dismissed
-        c.getSystemService(NotificationManager.class).notify(ID, note);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(ch);
+        PendingIntent open = MainActivity.open(c, "boss");
+        Notification.Builder b = Phone.note(c, loud ? LOUD : QUIET, title, body, "boss").setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setTimeoutAfter(left).setWhen(until).setUsesChronometer(true).setChronometerCountDown(true);
+        if (loud) b.setFullScreenIntent(open, true);
+        Notification n = b.build();
+        if (loud) n.flags |= Notification.FLAG_INSISTENT; // the sound repeats
+        nm.notify(ID, n);
     }
 }

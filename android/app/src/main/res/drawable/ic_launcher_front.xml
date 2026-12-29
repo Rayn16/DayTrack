@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- web/icon.svg without its red square, in the middle 72 of Android's 108 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="768" android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128">
+        <path android:fillColor="#FFF" android:pathData="M92,134h328v56h-328z M92,228h328v56h-328z M92,322h180v56h-180z M320,98h16v316h-16z" />
+    </group>
+</vector>

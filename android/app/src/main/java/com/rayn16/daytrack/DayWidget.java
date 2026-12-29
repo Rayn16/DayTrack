@@ -1,157 +1,153 @@
 package com.rayn16.daytrack;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.StrikethroughSpan;
+import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.File;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.List;
 
-// Home-screen widget: today's tasks and Gwen's face. The page hands over all tasks (Bridge.widget) and the
-// widget works out today's itself, so it stays right on later days without the app opening.
+// The home screen widget: the track, with a tap on a lane to tick it. The page sends every lane and a month of prayer times
+// (widget() in web/app.js); which day it is and which prayer comes next is worked out here, so it's right with the app closed.
 public class DayWidget extends AppWidgetProvider {
-    private static final int[] ROWS = {R.id.row0, R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5};
+    @Override
+    public void onReceive(Context c, Intent i) {
+        super.onReceive(c, i);
+        if (i.getAction() == null) refresh(c); // midnight, or a prayer time passed
+    }
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c); }
 
-    static void refresh(Context c) {
+    @Override
+    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager m, int id, Bundle o) { refresh(c); }
+
+    // {day, ar, rest, empty, more, names, prayers, lanes: [{id, name, days, done, share, steps}]}, with the ticks gone when it's a new day
+    private static JSONObject data(Context c) {
+        JSONObject w = Phone.object(c, "widget");
+        JSONArray lanes = w.optJSONArray("lanes");
         try {
-            AppWidgetManager m = AppWidgetManager.getInstance(c);
-            if (m == null) return; // no widgets on this device
-            int[] ids = m.getAppWidgetIds(new ComponentName(c, DayWidget.class));
-            if (ids.length > 0) m.updateAppWidget(ids, views(c));
-        } catch (Exception ignored) { }
+            if (lanes == null) w.put("lanes", new JSONArray());
+            else if (!Phone.today().equals(w.optString("day"))) {
+                w.put("day", Phone.today());
+                for (int i = 0; i < lanes.length(); i++) lanes.getJSONObject(i).put("done", "").put("share", 0);
+            }
+        } catch (JSONException ignored) { }
+        return w;
     }
 
-    // A tap on Done (widget or notification): tick it here too so the widget shows it straight away
-    static void done(Context c, String taskId) {
-        SharedPreferences p = Poller.prefs(c);
-        String today = Poller.day(0);
-        try {
-            JSONObject w = new JSONObject(p.getString("widget", "{}"));
-            JSONArray tasks = w.optJSONArray("tasks");
-            for (int i = 0; tasks != null && i < tasks.length(); i++) {
-                JSONObject t = tasks.getJSONObject(i);
-                if (!taskId.equals(t.optString("id"))) continue;
-                JSONArray d = t.optJSONArray("done");
-                if (d == null) t.put("done", d = new JSONArray());
-                if (!has(d, today)) d.put(today);
-            }
-            p.edit().putString("widget", w.toString()).apply();
-        } catch (Exception ignored) { }
+    private static JSONObject lane(JSONObject w, String id) {
+        JSONArray a = w.optJSONArray("lanes");
+        for (int i = 0; i < a.length(); i++) if (id.equals(a.optJSONObject(i).optString("id"))) return a.optJSONObject(i);
+        return null;
+    }
+
+    private static boolean today(JSONObject lane) {
+        JSONArray days = lane.optJSONArray("days");
+        if (days == null || days.length() == 0) return true;
+        for (int i = 0; i < days.length(); i++) if (days.optInt(i) == dow()) return true;
+        return false;
+    }
+
+    private static int dow() { return Integer.parseInt(Phone.time("u", System.currentTimeMillis())) % 7; } // 0 = Sunday, as in the page
+
+    static boolean isDone(Context c, String id) {
+        JSONObject l = lane(data(c), id);
+        return l != null && !l.optString("done").isEmpty();
+    }
+
+    // The lanes to do today, for the evening reminder
+    static String stillOpen(Context c) {
+        JSONObject w = data(c);
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < w.optJSONArray("lanes").length(); i++) {
+            JSONObject l = w.optJSONArray("lanes").optJSONObject(i);
+            if (today(l) && l.optString("done").isEmpty()) names.add(l.optString("name"));
+        }
+        return String.join(w.optBoolean("ar") ? "، " : ", ", names);
+    }
+
+    static void tick(Context c, String id, boolean done, String day) {
+        JSONObject w = data(c), l = lane(w, id);
+        if (l != null && day.equals(Phone.today())) try {
+            l.put("done", done ? Phone.time("h:mm", System.currentTimeMillis()) : "").put("share", done ? 1 : 0);
+            Phone.prefs(c).edit().putString("widget", w.toString()).commit();
+        } catch (JSONException ignored) { }
         refresh(c);
     }
 
-    private static RemoteViews views(Context c) throws Exception {
+    static void refresh(Context c) {
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        int[] ids = m == null ? new int[0] : m.getAppWidgetIds(new ComponentName(c, DayWidget.class));
+        if (ids.length == 0) return;
+        JSONObject w = data(c);
+        for (int id : ids) m.updateAppWidget(id, draw(c, w, m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)));
+        // The next time something on it changes by itself. It can wait until the screen is on.
+        long night = LocalDate.parse(Phone.today()).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        JSONArray p = prayer(w);
+        long next = Math.min(night, p == null ? Long.MAX_VALUE : p.optLong(0)) + 1000;
+        c.getSystemService(AlarmManager.class).setWindow(AlarmManager.RTC, next, 60000, PendingIntent.getBroadcast(c, 0, new Intent(c, DayWidget.class), Phone.UPDATE));
+    }
+
+    private static JSONArray prayer(JSONObject w) {
+        JSONArray p = w.optJSONArray("prayers");
+        for (int i = 0; p != null && i < p.length(); i++) if (p.optJSONArray(i).optLong(0) > System.currentTimeMillis()) return p.optJSONArray(i);
+        return null;
+    }
+
+    // height: of the widget in dp, 0 when the launcher doesn't say
+    static RemoteViews draw(Context c, JSONObject w, int height) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_day);
-        PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        v.setOnClickPendingIntent(R.id.head, open);
-        Bitmap face = BitmapFactory.decodeFile(new File(c.getFilesDir(), "widget_face.png").getPath());
-        if (face != null) v.setImageViewBitmap(R.id.face, face);
-        else v.setImageViewResource(R.id.face, R.mipmap.ic_launcher);
+        PendingIntent open = MainActivity.open(c, "");
+        JSONArray lanes = w.optJSONArray("lanes"), names = w.optJSONArray("names"), next = prayer(w);
+        v.setInt(android.R.id.background, "setLayoutDirection", w.optBoolean("ar") ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        v.setOnClickPendingIntent(android.R.id.background, open);
+        v.setTextViewText(R.id.day, names == null ? "DayTrack" : names.optString(dow()));
+        v.setTextViewText(R.id.prayer, next == null ? "" : next.optString(1));
+        v.removeAllViews(R.id.lanes);
 
-        level(c, v, open);
-
-        // Today's tasks, undone first
-        String today = Poller.day(0);
-        int dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1; // 0 = Sunday, like the page
-        JSONArray all = new JSONObject(Poller.prefs(c).getString("widget", "{}")).optJSONArray("tasks");
-        List<JSONObject> undone = new ArrayList<>(), done = new ArrayList<>();
-        for (int i = 0; all != null && i < all.length(); i++) {
-            JSONObject t = all.optJSONObject(i);
-            if (t == null) continue;
-            JSONArray d = t.optJSONArray("done"), days = t.optJSONArray("days");
-            boolean isToday;
-            if (t.optBoolean("recurring")) isToday = days == null || days.length() == 0 || hasDay(days, dow);
-            else if (d != null && d.length() > 0) isToday = has(d, today);
-            else isToday = t.isNull("date") || t.optString("date").isEmpty() || t.optString("date").compareTo(today) <= 0;
-            if (isToday) (has(d, today) ? done : undone).add(t);
+        int room = height < 88 ? 20 : (height - 52) / 36, rows = lanes.length();
+        List<Integer> order = new ArrayList<>();
+        // When they don't all fit, the open ones go first
+        for (boolean first : rows > room ? new boolean[]{true, false} : new boolean[]{true}) for (int i = 0; i < rows; i++) {
+            JSONObject l = lanes.optJSONObject(i);
+            if (rows <= room || first == (today(l) && l.optString("done").isEmpty())) order.add(i);
         }
-        int total = undone.size() + done.size();
-        v.setTextViewText(R.id.title, "Today · " + done.size() + "/" + total);
-        undone.addAll(done);
-
-        for (int r = 0; r < ROWS.length; r++) {
-            int row = ROWS[r];
-            v.setViewVisibility(row, r < Math.max(1, total) ? View.VISIBLE : View.GONE);
-            if (total == 0 && r == 0) {
-                v.setTextViewText(row, "Nothing today 💜");
-                v.setTextColor(row, 0xFF888888);
-                v.setOnClickPendingIntent(row, open);
-            }
-            if (r >= total) continue;
-            JSONObject t = undone.get(r);
-            String id = t.optString("id"), name = t.optString("name"), icon = t.optString("icon");
-            if (has(t.optJSONArray("done"), today)) {
-                SpannableString s = new SpannableString("✓ " + name);
-                s.setSpan(new StrikethroughSpan(), 2, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                v.setTextViewText(row, s);
-                v.setTextColor(row, 0xFF9E9E9E);
-                v.setOnClickPendingIntent(row, open);
-            } else {
-                // Image icons (data: URLs) can't show here, so just the name
-                v.setTextViewText(row, "○ " + (icon.isEmpty() || icon.startsWith("data:") ? "" : icon + " ") + name);
-                v.setTextColor(row, 0xFF222222);
-                // Its own action and request code per row and task, so a tap never ticks the wrong one
-                Intent tick = new Intent(c, ActionReceiver.class).setAction("widget")
-                        .putExtra("action", "done").putExtra("taskId", id).putExtra("notifId", 0);
-                v.setOnClickPendingIntent(row, PendingIntent.getBroadcast(c, id.hashCode() * 8 + r, tick,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-            }
+        int shown = rows > room ? Math.max(1, room - 1) : rows; // the last row says how many more there are
+        for (int i : order.subList(0, shown)) {
+            JSONObject l = lanes.optJSONObject(i);
+            String id = l.optString("id"), done = l.optString("done");
+            RemoteViews row = row(c, String.valueOf(i + 1), l.optString("name"));
+            row.setInt(R.id.fill, "setImageLevel", (int) (l.optDouble("share", 0) * 10000));
+            row.setTextViewText(R.id.at, done);
+            row.setTextViewText(R.id.rest, done.isEmpty() && !today(l) ? w.optString("rest") : "");
+            row.setContentDescription(R.id.lane, l.optString("name") + (done.isEmpty() ? "" : ", " + done));
+            if (!l.optBoolean("steps")) row.setOnClickPendingIntent(R.id.lane, Reminders.tap(c, done.isEmpty() ? "done" : "undo", id, System.currentTimeMillis()));
+            v.addView(R.id.lanes, row);
         }
+        if (rows == 0) v.addView(R.id.lanes, row(c, "", w.optString("empty", "Open DayTrack to start")));
+        else if (shown < rows) v.addView(R.id.lanes, row(c, "", w.optString("more").replace("{0}", String.valueOf(rows - shown))));
         return v;
     }
 
-    // Level, HP and today's boss. The boss state is worked out here from its times, so it flips when the boss arrives.
-    private static void level(Context c, RemoteViews v, PendingIntent open) {
-        JSONObject h = null;
-        try { h = new JSONObject(Poller.prefs(c).getString("widget", "{}")).optJSONObject("hero"); } catch (Exception ignored) { }
-        if (h == null) { v.setViewVisibility(R.id.lvl, View.GONE); return; }
-        v.setViewVisibility(R.id.lvl, View.VISIBLE);
-        v.setOnClickPendingIntent(R.id.lvl, open);
-        int hp = h.optInt("hp", -1);
-        v.setTextViewText(R.id.lvl_text, "⭐ Lv " + h.optInt("L", 1) + " · " + h.optInt("left") + " XP to next"
-                + (h.optBoolean("down") ? " · 💀 Fallen" : hp >= 0 ? " · ❤️ " + hp : ""));
-        v.setProgressBar(R.id.lvl_bar, 100, h.optInt("pct"), false);
-        JSONObject b = h.optJSONObject("boss");
-        String s = "";
-        if (b != null) {
-            long now = System.currentTimeMillis(), at = b.optLong("at"), until = b.optLong("until");
-            String name = b.optString("name");
-            if (b.optBoolean("won")) s = "🏆 " + name + " beaten";
-            else if (now < at) s = "⚔️ A boss is lurking…";
-            else if (now < until) s = "⚔️ " + name + " is here! " + Math.max(1, (until - now) / 60000) + " min left";
-            else s = "💀 " + name + " escaped" + (b.optBoolean("cursed") ? " (−10% XP today)" : "");
-        }
-        v.setViewVisibility(R.id.boss_text, s.isEmpty() ? View.GONE : View.VISIBLE);
-        v.setTextViewText(R.id.boss_text, s);
-    }
-
-    private static boolean has(JSONArray a, String s) {
-        for (int i = 0; a != null && i < a.length(); i++) if (s.equals(a.optString(i))) return true;
-        return false;
-    }
-
-    private static boolean hasDay(JSONArray a, int dow) {
-        for (int i = 0; i < a.length(); i++) if (a.optInt(i, -1) == dow) return true;
-        return false;
+    private static RemoteViews row(Context c, String n, String name) {
+        RemoteViews row = new RemoteViews(c.getPackageName(), R.layout.widget_lane);
+        row.setTextViewText(R.id.n, n);
+        row.setTextViewText(R.id.name, name);
+        if (n.isEmpty()) row.setViewVisibility(R.id.cell, View.GONE);
+        return row;
     }
 }

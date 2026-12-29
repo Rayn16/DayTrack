@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One lane of the widget: number, name and the finish line that fills up -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/lane"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    android:gravity="center_vertical" android:paddingTop="1.5dp" android:background="@drawable/widget_lane">
+    <TextView android:id="@+id/n" android:layout_width="40dp" android:layout_height="wrap_content" android:paddingStart="20dp" android:paddingEnd="0dp"
+        android:textColor="#FFF" android:textSize="17sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingEnd="8dp" android:paddingStart="0dp"
+        android:textColor="#FFF" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" />
+    <FrameLayout android:id="@+id/cell" android:layout_width="73.5dp" android:layout_height="match_parent" android:paddingStart="1.5dp" android:paddingEnd="0dp" android:background="@drawable/widget_line">
+        <ImageView android:id="@+id/fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_fill" android:contentDescription="@null" />
+        <TextView android:id="@+id/at" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+            android:textColor="@color/track" android:textSize="17sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" />
+        <TextView android:id="@+id/rest" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFF" android:textSize="14sp" android:maxLines="1" />
+    </FrameLayout>
+</LinearLayout>

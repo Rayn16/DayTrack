@@ -1,5 +1,5 @@
 // DayTrack as a real Android app: the web app's files ship inside the APK and run in a WebView,
-// and the server calls go to DayTrack on Rayan's PC. No Chrome and no website needed.
+// and the server calls go to DayTrack on the PC. No Chrome and no website needed.
 plugins {
     id 'com.android.application'
 }
@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId 'com.rayn16.daytrack'
-        minSdk 24
+        minSdk 33
         targetSdk 36
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
         versionName '1.0'
@@ -35,12 +35,16 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     lint {
         checkReleaseBuilds false
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
     }
 
     sourceSets {
@@ -50,7 +54,7 @@ android {
 
 // The same files the desktop app carries, copied in at build time
 tasks.register('copyWeb', Copy) {
-    from('../..') { include 'index.html', 'gwen-games.js', 'levels.js', 'levels.css', 'boss.ogg', 'life.js', 'ar.js', 'icon.svg', 'manifest.json' }
+    from '../../web'
     into layout.buildDirectory.dir('webassets/web')
 }
 preBuild.dependsOn copyWeb
@@ -60,4 +64,7 @@ dependencies {
     // "Hey Gwen": offline speech recognition (the model is downloaded on first use)
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    // PhoneTest: the reminders on a simulated Android 16
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
 }

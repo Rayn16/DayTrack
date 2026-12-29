@@ -7,7 +7,7 @@ export const routes = () => read('dt_routes', {});
 export let live = null; // the walk that's going on: {t, s0, d, route, from}
 let steps = 0;          // today's, from the phone
 export const setSteps = n => { steps = n; if (live && live.s0 === null) live.s0 = n; };
-export const canWalk = !!(N && N.walkStart);
+export const canWalk = !!N;
 
 export function begin() {
   if (!live) { live = { t: Date.now(), s0: steps || null, d: ymd(new Date()), route: [], from: 0, gps: false }; keep(); }

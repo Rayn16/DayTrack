@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- White paint, from nothing (level 0) to the whole cell (level 10000) -->
+<clip xmlns:android="http://schemas.android.com/apk/res/android" android:clipOrientation="horizontal" android:gravity="start">
+    <shape><solid android:color="#FFF" /></shape>
+</clip>

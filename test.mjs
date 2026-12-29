@@ -36,6 +36,7 @@ test('typed to-dos', () => {
 test('prayer times match the Umm al-Qura calendar for Jeddah', () => {
   assert.deepEqual(C.prayers('2026-12-29', 21.5433, 39.1728).map(p => C.clock(p.min)), ['05:39', '12:25', '15:29', '17:50', '19:20']);
   assert.equal(C.nextPrayer({ lat: 21.5433, lon: 39.1728 }, now).in, 68);
+  assert.deepEqual(['15:28', '15:29', '15:48', '15:49'].map(t => C.praying(+new Date('2026-12-29T' + t), { lat: 21.5433, lon: 39.1728 })), [false, true, true, false]);
 });
 
 test('ticking, full days and bars', () => {
@@ -82,11 +83,13 @@ test('the daily boss is the same one every device picks', () => {
 test('the reminder plan', () => {
   const water = habit('Water', [], { reminder: { type: 'interval', h: 1, m: 0 } }), run = habit('Run', ['2026-12-29'], { reminder: { type: 'time', time: '17:30' } });
   const dentist = C.newTask({ name: 'Dentist', date: '2026-12-31', reminder: { type: 'time', time: '16:00', before: 60 } });
-  const { items, at } = C.plan(data([water, run, dentist]), { quiet: { from: '22:00', to: '08:00' }, prayer: { remind: true, loc: { lat: 21.5433, lon: 39.1728 } } }, +now);
+  const flight = C.newTask({ name: 'Flight', date: '2027-01-02', reminder: { type: 'time', time: '09:30', before: 1440 } });
+  const { items, at } = C.plan(data([water, run, dentist, flight]), { quiet: { from: '22:00', to: '08:00' }, prayer: { remind: true, loc: { lat: 21.5433, lon: 39.1728 } } }, +now);
   const when = key => at.filter(x => x[1] === key).map(x => { const d = new Date(x[0]); return `${C.ymd(d)} ${C.clock(d.getHours() * 60 + d.getMinutes())}`; });
   assert.deepEqual(when(water.id).slice(0, 8), ['15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'].map(t => '2026-12-29 ' + t).concat('2026-12-30 08:00'), 'quiet at night');
   assert.equal(when(run.id)[0], '2026-12-30 17:30', 'done today, so tomorrow');
-  assert.deepEqual(when(dentist.id), ['2026-12-31 15:00']);
+  assert.deepEqual([when(dentist.id), items[dentist.id].body, when(flight.id), items[flight.id].body], [['2026-12-31 15:00'], 'Today at {0}', ['2027-01-01 09:30'], 'Tomorrow at {0}']);
+  assert.deepEqual([items[dentist.id].once, items[run.id].once, items.pAsr.prayer], [true, false, true]);
   assert.equal(when('pAsr')[0], '2026-12-29 15:29');
   assert.ok(at.every((x, i) => !i || x[0] >= at[i - 1][0]) && at.every(x => items[x[1]]));
   assert.equal(at.at(-1)[1], 'last');
@@ -102,9 +105,9 @@ test('broken data', () => {
 });
 
 test('every sentence has its Arabic', async () => {
-  const { default: AR } = await import('./web/ar.js'), { STATS, PATHS, BOSSES, CITIES } = await import('./web/data.js'), { readFileSync, readdirSync } = await import('node:fs');
+  const { default: AR } = await import('./web/ar.js'), { STATS, PATHS, BOSSES, CITIES, PHONE } = await import('./web/data.js'), { readFileSync, readdirSync } = await import('node:fs');
   const said = readdirSync('web').filter(f => f.endsWith('.js') && f !== 'ar.js').flatMap(f => [...readFileSync('web/' + f, 'utf8').matchAll(/\b[Tt]\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'")));
-  const known = [...STATS.map(s => s[1]), ...PATHS.flatMap(p => [p.name, ...p.steps.flat()]), ...BOSSES.flatMap(b => [b[0], b[1], b[3]]), ...CITIES.map(c => c[0]), ...C.PRAYERS, 'AM', 'PM'], all = new Set([...said, ...known]);
+  const known = [...STATS.map(s => s[1]), ...PATHS.flatMap(p => [p.name, ...p.steps.flat()]), ...BOSSES.flatMap(b => [b[0], b[1], b[3]]), ...CITIES.map(c => c[0]), ...C.PRAYERS, ...PHONE, 'AM', 'PM'], all = new Set([...said, ...known]);
   assert.deepEqual([...all].filter(s => !AR[s]), [], 'missing in web/ar.js');
   assert.deepEqual(Object.keys(AR).filter(s => !all.has(s)), [], 'no longer used');
   for (const s in AR) assert.deepEqual([...AR[s].matchAll(/\{\d\}/g)].map(String).sort(), [...s.matchAll(/\{\d\}/g)].map(String).sort(), s);
@@ -114,4 +117,13 @@ test('the offline copy has every file', async () => {
   const { readFileSync, readdirSync } = await import('node:fs'), sw = readFileSync('web/sw.js', 'utf8');
   const files = readdirSync('web', { recursive: true }).filter(f => /\.\w+$/.test(f) && !['index.html', 'sw.js'].includes(f));
   assert.deepEqual(files.filter(f => !sw.includes(f.replace(/^fonts\W|\.woff2$/g, ''))), []);
+});
+
+test('the page and the phone app know each other', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), read = (dir, end) => readdirSync(dir).filter(f => f.endsWith(end)).map(f => readFileSync(dir + '/' + f, 'utf8')).join('\n');
+  const web = read('web', '.js'), java = read('android/app/src/main/java/com/rayn16/daytrack', '.java'), all = (s, re) => [...new Set([...s.matchAll(re)].map(m => m[1]))].sort();
+  assert.deepEqual(all(web, /\bN\.(\w+)\(/g), all(java, /@JavascriptInterface public \w+ (\w+)\(/g), 'window.DayTrackNative');
+  const dt = web.slice(web.indexOf('window.dt = {'), web.indexOf('\n};', web.indexOf('window.dt = {')));
+  assert.deepEqual(all(java, /\bjs\("(\w+)\(/g).filter(f => !new RegExp(`\\b${f}\\b *[(:,]`).test(dt)), [], 'window.dt');
+  assert.deepEqual((await import('./web/data.js')).PHONE.filter(s => !java.includes(`"${s}"`)), [], 'PHONE has a text the phone app never says');
 });

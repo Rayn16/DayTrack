@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The white line above a lane -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="top" android:height="1.5dp"><shape><solid android:color="#FFF" /></shape></item>
+</layer-list>
