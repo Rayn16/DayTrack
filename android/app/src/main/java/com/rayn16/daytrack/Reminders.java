@@ -13,7 +13,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 // Reminders and prayer times. The page works out the next month (plan() in web/core.js) and this rings it with the app closed,
-// no PC and no internet. Android only ever holds one alarm: the next one. The buttons and the widget's lanes end up here too.
+// no PC and no internet. Android only ever holds one alarm: the next one. The buttons and the widget's habits end up here too.
 public class Reminders extends BroadcastReceiver {
     private static final long MIN = 60000, DAY = 1440 * MIN;
 
@@ -73,7 +73,7 @@ public class Reminders extends BroadcastReceiver {
         return new Notification.Action.Builder(null, Phone.word(c, label), tap(c, what, id, at)).build();
     }
 
-    // The address and the day keep every button and lane apart, so a tap can't reach another one
+    // The address and the day keep every button and habit apart, so a tap can't reach another one
     static PendingIntent tap(Context c, String what, String id, long at) {
         return PendingIntent.getBroadcast(c, (int) (at / DAY), new Intent(c, Reminders.class).setAction(what).setData(Uri.fromParts("daytrack", id, null))
                 .putExtra("id", id).putExtra("at", at), Phone.UPDATE);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { blobStore, json, keyOk, lambda } from '../lib/fn.mjs';
 import { synced, text } from '../lib/gwen.mjs';
-import { clock, did, isOn, isRamadan, lanes, plus, prayers, todos, ymd } from '../../web/core.js';
+import { clock, did, isOn, isRamadan, habits, plus, prayers, todos, ymd } from '../../web/core.js';
 
 // The PC, for the phone and for Gwen's own programs there. See desktop/API.md.
 const files = () => blobStore('daytrack-files');
@@ -19,7 +19,7 @@ async function status() {
 // What's on the list for the next day, things with a time first. Before 5 in the morning that's the day that already started.
 async function tomorrow() {
   const now = new Date(), day = plus(ymd(now), now.getHours() < 5 ? 0 : 1), D = await synced() || { tasks: [] };
-  const list = [...lanes(D).filter(t => isOn(t, day) && !did(t, day)), ...todos(D).filter(t => !t.done.length && (!t.date || t.date <= day))].map(t => ({ name: t.name, time: t.reminder?.time?.padStart(5, '0') || null }));
+  const list = [...habits(D).filter(t => isOn(t, day) && !did(t, day)), ...todos(D).filter(t => !t.done.length && (!t.date || t.date <= day))].map(t => ({ name: t.name, time: t.reminder?.time?.padStart(5, '0') || null }));
   return { date: day, tomorrow: list.sort((a, b) => (a.time || '99').localeCompare(b.time || '99')).slice(0, 20) };
 }
 // "Gwen, send this to my phone": words, a picture or a file, into her chat. Files are kept for 7 days.

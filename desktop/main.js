@@ -17,7 +17,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 // Made hidden when Windows starts, because its page rings the reminders on this computer
 function open() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-  win = new BrowserWindow({ width: Math.min(1360, width), height: Math.min(860, height), minWidth: 380, show: false, title: 'DayTrack', icon: ICON, autoHideMenuBar: true, webPreferences: { backgroundThrottling: false } });
+  win = new BrowserWindow({ width: Math.min(1360, width), height: Math.min(860, height), minWidth: 380, show: false, title: 'DayTrack', icon: ICON, backgroundColor: '#0c0a0a', autoHideMenuBar: true, webPreferences: { backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } }); // the phone still needs the server
   win.loadURL('app://daytrack/');
@@ -29,7 +29,7 @@ function togglePanel() {
   if (panel && panel.isVisible()) return panel.hide();
   if (panel) { panel.webContents.executeJavaScript('dtPanelShow()').catch(() => {}); panel.show(); return panel.focus(); }
   const { x, y, width } = screen.getPrimaryDisplay().workArea;
-  panel = new BrowserWindow({ width: 380, height: 540, x: x + width - 396, y: y + 16, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, title: 'DayTrack today', icon: ICON });
+  panel = new BrowserWindow({ width: 380, height: 540, x: x + width - 396, y: y + 16, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, title: 'DayTrack today', icon: ICON, backgroundColor: '#0c0a0a' });
   panel.on('blur', () => panel.hide());
   panel.on('closed', () => { panel = null; });
   panel.once('ready-to-show', () => { panel.show(); panel.focus(); });

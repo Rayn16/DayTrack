@@ -31,6 +31,35 @@ export const RULES=[
   [/\bwork\b|\bjob\b|money|sav(e|ing)|budget|invest|\bbills?\b|\bpay\b|business|client|email|meeting|apply|interview|resume|cv\b|sell|haraj/i,{wealth:1}],
 ];
 
+// The parts of the body, from the top down. spot: where the line of a label on the right ends (x, y, z of figure.bin, mirrored for the left),
+// side: where its label goes first, turn: how far the body turns to show it, tall: how much of the body fits when a page is about this part.
+export const ZONES = {
+  head: { spot: [18, 120, 66], side: 'l', turn: .3, tall: 460, mid: 40 },
+  neck: { spot: [16, 226, 39], side: 'r', turn: 0, tall: 460 },
+  chest: { spot: [64, 326, 59], side: 'r', turn: .25, tall: 560 },
+  back: { spot: [96, 420, -41], side: 'l', turn: Math.PI - .35, tall: 620 },
+  arms: { spot: [186, 455, 17], side: 'l', turn: .35, tall: 640, mid: 40 },
+  core: { spot: [30, 560, 52], side: 'r', turn: .2, tall: 560 },
+  hands: { spot: [262, 716, 17], side: 'l', turn: .45, tall: 640 },
+  thighs: { spot: [84, 850, 37], side: 'r', turn: .35, tall: 640 },
+  calves: { spot: [84, 1075, 39], side: 'l', turn: .4, tall: 600 },
+  feet: { spot: [92, 1258, 29], side: 'l', turn: .3, tall: 520, mid: -120 },
+};
+// Where a habit lives when its name says so. The rest go by the stat they train most.
+export const SPOTS = [
+  [/water|drink|vitamin|meds|medicine|pill|protein|\beat|meal|diet|fruit|veg|ماء|مويه|شرب|دواء|sing\b|speech|speaking/i, 'neck'],
+  [/stre?[tc]+h|strecth|yoga|mobility|تمدد|إطالة/i, 'hands'],
+  [/walk|steps\b|مشي|خطو/i, 'feet'],
+  [/sleep|\bnap\b|wake|نوم/i, 'head'],
+  [/clean|tidy|laundry|dishes|\bbed\b|chores|vacuum|trash|teeth|shower|skincare/i, 'hands'],
+];
+export const STAT_ZONE = { arms: 'arms', chest: 'chest', back: 'back', core: 'core', legs: 'thighs', endurance: 'calves', discipline: 'head', vitality: 'neck', creativity: 'hands', focus: 'head', charisma: 'neck', faith: 'head', wealth: 'hands', intellect: 'head' };
+// What the body does on a habit's own page and while a boss waits
+export const DOES = [
+  [/push.?ups?|press.?ups?|bench|ضغط/i, 'pushup'], [/pull.?ups?|chin.?ups?|\brows?\b|muscle.?up|عقلة/i, 'pullup'], [/plank/i, 'plank'], [/sit.?ups?|crunch|\babs\b|\bcore\b|leg raise|بطن/i, 'situp'],
+  [/squats?|lunges?|\blegs?\b|pistol|burpee/i, 'squat'], [/\brun|jog|جري|ركض/i, 'run'], [/walk|steps\b|hike|مشي/i, 'walk'], [/stre?[tc]+h|strecth|yoga|mobility|تمدد|إطالة/i, 'stretch'],
+];
+
 // Steps from easy to hard: [name, goal, how]
 export const PATHS=[
   {id:'pushup',name:'Push-up path',re:/push.?ups?|press.?ups?|bench|ضغط/i,st:{chest:1,arms:1,core:.3},steps:[

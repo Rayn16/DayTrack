@@ -1,6 +1,6 @@
 // Gwen: her brain on the PC, or Claude straight from this phone when the PC is off. Chat, voice and what she can do in the app.
 import { D, N, EXE, api, bridge, link, pcUrl, place, read, request, save, write } from './store.js';
-import { did, isOn, lanes, newTask, nextPrayer, plus, prayers, clock, score, tick, todos, ymd } from './core.js';
+import { did, isOn, habits, newTask, nextPrayer, plus, prayers, clock, score, tick, todos, ymd } from './core.js';
 import { T, isAr } from './i18n.js';
 
 export let chat = read('dt_gwen_chat', []).filter(m => m && typeof m.content === 'string');
@@ -19,7 +19,7 @@ export function clearChat() { chat = []; saveChat(); show(); }
 
 // ── What she knows about the day ──
 function context() {
-  const now = new Date(), day = ymd(now), L = lanes(D), here = place(), s = score(D, day);
+  const now = new Date(), day = ymd(now), L = habits(D), here = place(), s = score(D, day);
   const week = t => Array.from({ length: 7 }, (_, i) => plus(day, i - 7)).filter(d => did(t, d)).length;
   const habit = t => `- ${t.name}: ${did(t, day) ? 'done today' : !isOn(t, day) ? 'day off' : t.count ? `${(t.counts || {})[day] || 0} of ${t.count.target} ${t.count.unit || ''} so far` : 'still open today'}, ${week(t)} of the last 7 days`;
   const open = todos(D).filter(t => !t.done.length);

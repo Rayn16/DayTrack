@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The same colours as web/app.css -->
+<!-- The same colours as the dark look in web/app.css. DayTrack starts dark whatever the phone is set to; the page changes the bars when you pick Light. -->
 <resources>
-    <color name="page">#FFFFFF</color>
-    <color name="track">#C8412B</color>
-    <color name="icon">#C8412B</color>
+    <color name="page">#0C0A0A</color>
+    <color name="ink">#F5F0EA</color>
+    <color name="sub">#A59C94</color>
+    <color name="bone">#B9AFA6</color>
+    <color name="hot">#FF4B3A</color>
+    <color name="warm">#FF8A7C</color>
 </resources>

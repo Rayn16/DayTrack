@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { blobStore } from './fn.mjs';
-import { SHAPE, between, clean, did, dow, isOn, lanes, mins, plus, score, todos, ymd } from '../../web/core.js';
+import { SHAPE, between, clean, did, dow, isOn, habits, mins, plus, score, todos, ymd } from '../../web/core.js';
 
 // Gwen on the server: who she is, and the texts she sends first.
 // "The user" is whoever's PC this is. Their name is in her own persona, which her PC sends here.
@@ -82,13 +82,13 @@ export async function checkIn(now = new Date()) {
   await blobStore('daytrack-gwen').setJSON('texts', b);
 }
 async function facts(slot, D, day, plan, notes, list) {
-  const last7 = Array.from({ length: 7 }, (_, i) => plus(day, -i)), full = new Set(D.completedDays), ticked = d => lanes(D).some(t => did(t, d));
-  const today = lanes(D).filter(t => isOn(t, day)), open = todos(D).filter(t => !t.done.length && t.date && t.date <= day), dream = notes.dream && notes.dream.date >= plus(day, -1) && notes.dream.slept;
+  const last7 = Array.from({ length: 7 }, (_, i) => plus(day, -i)), full = new Set(D.completedDays), ticked = d => habits(D).some(t => did(t, d));
+  const today = habits(D).filter(t => isOn(t, day)), open = todos(D).filter(t => !t.done.length && t.date && t.date <= day), dream = notes.dream && notes.dream.date >= plus(day, -1) && notes.dream.slept;
   let streak = 0; while (full.has(plus(day, -streak - 1))) streak++;
   return [
     ...slot === 'plans' ? [`They had "${plan.name}" at ${plan.reminder.time} today${plan.done.length ? ' and ticked it off' : ''}. Ask how it went.`]
     : slot === 'recap' ? ['It is Sunday evening. Text them a short recap of their week in your own words, then one warm line for the week ahead.',
-      `They finished every habit on ${last7.filter(d => full.has(d)).length} of the last 7 days. By habit: ${lanes(D).map(t => `${t.name} ${last7.filter(d => did(t, d)).length} times`).join(', ')}.`, `They are level ${score(D, day).level}.`]
+      `They finished every habit on ${last7.filter(d => full.has(d)).length} of the last 7 days. By habit: ${habits(D).map(t => `${t.name} ${last7.filter(d => did(t, d)).length} times`).join(', ')}.`, `They are level ${score(D, day).level}.`]
     : ['It is their morning. Send a good-morning text. End with one light question to get to know them better: about them (likes, memories, opinions, little what-ifs), never about their tasks, and not one you already asked.',
       `Their habits today: ${today.map(t => t.name).join(', ') || 'none'}.`,
       open.length && `Their to-dos for today: ${open.map(t => t.name + (t.reminder?.time ? ` at ${t.reminder.time}` : '') + (t.date < day ? ' (late)' : '')).join(', ')}.`,

@@ -2,7 +2,9 @@
 process.env.TZ = 'Asia/Riyadh';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as C from './web/core.js';
+import { BOSSES, CITIES, PATHS, PHONE, STATS, ZONES } from './web/data.js';
 
 const now = new Date('2026-12-29T14:21:00'); // a Tuesday
 const habit = (name, done = [], o = {}) => C.newTask({ name, recurring: true, done, createdAt: '2026-01-01', ...o }, now);
@@ -39,17 +41,35 @@ test('prayer times match the Umm al-Qura calendar for Jeddah', () => {
   assert.deepEqual(['15:28', '15:29', '15:48', '15:49'].map(t => C.praying(+new Date('2026-12-29T' + t), { lat: 21.5433, lon: 39.1728 })), [false, true, true, false]);
 });
 
-test('ticking, full days and bars', () => {
+test('ticking and full days', () => {
   const a = habit('Run', ['2026-12-25', '2026-12-27', '2026-12-28']), b = habit('Gym', [], { days: [0] }), D = data([a, b]);
-  assert.deepEqual(C.bars(a, '2026-12-29', 7), [{ a: 4, b: 5 }, { a: 6, b: 8 }]);
   C.tick(D, a, '2026-12-29', true, +now);
-  assert.deepEqual(C.bars(a, '2026-12-29', 7), [{ a: 4, b: 5 }, { a: 6, b: 9 }], 'the bar runs on into today');
   assert.deepEqual(D.completedDays, ['2026-12-29'], 'Gym is off on a Tuesday');
   assert.equal(C.tickedAt(D, a, '2026-12-29'), +now);
   C.tick(D, a, '2026-12-29', false);
   assert.deepEqual([D.completedDays, C.tickedAt(D, a, '2026-12-29')], [[], 0]);
-  const rest = habit('Legs', ['2026-12-24', '2026-12-27'], { days: [0, 4] });
-  assert.deepEqual(C.bars(rest, '2026-12-29', 7), [{ a: 3, b: 4 }, { a: 4, b: 6, thin: true }, { a: 6, b: 7 }]);
+});
+
+test('a habit finds its place on the body', () => {
+  const zone = (name, extra) => C.zoneOf(habit(name, [], extra));
+  assert.deepEqual(['Pushup', 'Pullup', 'Running', 'Walk', 'Water', 'Core', 'Read 10 pages', 'تمرين ضغط'].map(n => zone(n)), ['chest', 'back', 'calves', 'feet', 'neck', 'core', 'head', 'chest']);
+  assert.equal(zone('Pushup', { stats: ['legs'] }), 'thighs', 'what you picked wins over the name');
+  assert.deepEqual(['Pushup', 'Pull ups', 'Morning run', 'Squats', 'Read'].map(C.moveOf), ['pushup', 'pullup', 'run', 'squat', '']);
+  for (const zones of [['chest'], ['chest', 'chest', 'chest', 'chest', 'chest'], ['neck', 'chest', 'back', 'core', 'hands', 'thighs', 'calves', 'feet', 'head', 'arms', 'feet', 'head']]) {
+    const all = C.around(zones), rows = Math.max(...['l', 'r'].map(s => all.filter(p => p.side === s).length)), step = Math.min(.23, 1 / rows) - 1e-9;
+    assert.deepEqual(all.map(p => p.zone), zones, 'in the order of the habits');
+    for (const s of ['l', 'r']) { const ys = all.filter(p => p.side === s).map(p => p.y).sort((a, b) => a - b); assert.ok(ys.every((y, i) => y >= -1e-9 && y + step <= 1 + 1e-6 && (!i || y - ys[i - 1] >= step)), `${zones.length} labels, side ${s}: ${ys}`); }
+    assert.ok(Math.abs(all.filter(p => p.side === 'l').length * 2 - zones.length) <= 1, 'both sides carry the same');
+  }
+});
+
+test('every label points at its own part of the body', () => {
+  const v = new DataView(new Uint8Array(readFileSync('web/figure.bin')).buffer), names = [...Object.keys(ZONES), 'arms', 'arms']; // the last two: triceps, biceps
+  for (const [zone, { spot: [x, y, z] }] of Object.entries(ZONES)) {
+    let best = 1e9, part;
+    for (let o = 0; o < v.byteLength; o += 10) { const d = Math.hypot(v.getInt16(o, true) / 20 - x, v.getInt16(o + 2, true) / 20 - y, v.getInt16(o + 4, true) / 20 - z); if (d < best) { best = d; part = names[v.getUint8(o + 9)]; } }
+    assert.equal(part, zone); assert.ok(best < 45, `${zone}: ${best}`);
+  }
 });
 
 test('counts', () => {
@@ -106,7 +126,7 @@ test('broken data', () => {
 });
 
 test('every sentence has its Arabic', async () => {
-  const { default: AR } = await import('./web/ar.js'), { STATS, PATHS, BOSSES, CITIES, PHONE } = await import('./web/data.js'), { readFileSync, readdirSync } = await import('node:fs');
+  const { default: AR } = await import('./web/ar.js');
   const said = readdirSync('web').filter(f => f.endsWith('.js') && f !== 'ar.js').flatMap(f => [...readFileSync('web/' + f, 'utf8').matchAll(/\b[Tt]\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'")));
   const known = [...STATS.map(s => s[1]), ...PATHS.flatMap(p => [p.name, ...p.steps.flat()]), ...BOSSES.flatMap(b => [b[0], b[1], b[3]]), ...CITIES.map(c => c[0]), ...C.PRAYERS, ...PHONE, 'AM', 'PM'], all = new Set([...said, ...known]);
   assert.deepEqual([...all].filter(s => !AR[s]), [], 'missing in web/ar.js');
@@ -115,21 +135,21 @@ test('every sentence has its Arabic', async () => {
 });
 
 test('every file is valid JavaScript', async () => {
-  const { readdirSync } = await import('node:fs'), { execFileSync } = await import('node:child_process');
+  const { execFileSync } = await import('node:child_process');
   for (const f of readdirSync('web').filter(f => f.endsWith('.js'))) execFileSync(process.execPath, ['--check', 'web/' + f]);
 });
 
 test('the offline copy has every file', async () => {
-  const { readFileSync, readdirSync } = await import('node:fs'), sw = readFileSync('web/sw.js', 'utf8');
+  const sw = readFileSync('web/sw.js', 'utf8');
   const files = readdirSync('web', { recursive: true }).filter(f => /\.\w+$/.test(f) && !['index.html', 'sw.js'].includes(f));
   assert.deepEqual(files.filter(f => !sw.includes(f.replace(/^fonts\W|\.woff2$/g, ''))), []);
 });
 
 test('the page and the phone app know each other', async () => {
-  const { readFileSync, readdirSync } = await import('node:fs'), read = (dir, end) => readdirSync(dir).filter(f => f.endsWith(end)).map(f => readFileSync(dir + '/' + f, 'utf8')).join('\n');
+  const read = (dir, end) => readdirSync(dir).filter(f => f.endsWith(end)).map(f => readFileSync(dir + '/' + f, 'utf8')).join('\n');
   const web = read('web', '.js'), java = read('android/app/src/main/java/com/rayn16/daytrack', '.java'), all = (s, re) => [...new Set([...s.matchAll(re)].map(m => m[1]))].sort();
   assert.deepEqual(all(web, /\bN\.(\w+)\(/g), all(java, /@JavascriptInterface public \w+ (\w+)\(/g), 'window.DayTrackNative');
   const dt = web.slice(web.indexOf('window.dt = {'), web.indexOf('\n};', web.indexOf('window.dt = {')));
   assert.deepEqual(all(java, /\bjs\("(\w+)\(/g).filter(f => !new RegExp(`\\b${f}\\b *[(:,]`).test(dt)), [], 'window.dt');
-  assert.deepEqual((await import('./web/data.js')).PHONE.filter(s => !java.includes(`"${s}"`)), [], 'PHONE has a text the phone app never says');
+  assert.deepEqual(PHONE.filter(s => !java.includes(`"${s}"`)), [], 'PHONE has a text the phone app never says');
 });

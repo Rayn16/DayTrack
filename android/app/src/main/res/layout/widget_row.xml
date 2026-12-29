@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One habit on the widget: its block for today, its name, and when it was done -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/habit"
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical">
+    <FrameLayout android:id="@+id/cell" android:layout_width="9dp" android:layout_height="16dp" android:layout_marginEnd="11dp" android:background="@drawable/widget_block">
+        <ImageView android:id="@+id/fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_fill" android:contentDescription="@null" />
+    </FrameLayout>
+    <TextView android:id="@+id/name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:textColor="@color/ink" android:textSize="16sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/at" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="0dp" android:textColor="@color/warm" android:textSize="14sp" android:maxLines="1" />
+    <TextView android:id="@+id/rest" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/sub" android:textSize="14sp" android:maxLines="1" />
+</LinearLayout>

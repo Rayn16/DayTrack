@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-look="auto">
+<html lang="en" data-look="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#ffffff">
-<meta name="description" content="Habits, to-dos and prayer times on a running track.">
+<meta name="theme-color" content="#0c0a0a">
+<meta name="description" content="Your habits on your own body, with your to-dos and prayer times.">
 <title>DayTrack</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -13,6 +13,8 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<canvas id="body" aria-hidden="true"></canvas>
+<div id="ghost" aria-hidden="true" inert></div>
 <div id="app"></div>
 <div id="say" role="status"></div>
 <dialog id="ask"><form method="dialog"><p></p><div class="btns"><button class="btn" value="no"></button><button class="btn main" value="yes"></button></div></form></dialog>

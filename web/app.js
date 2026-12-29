@@ -1,16 +1,17 @@
 // The shell: puts a screen on the page, handles every tap, sets the alerts, and talks to the phone.
 import { D, N, EXE, PANEL, api, backup, joinSync, link, load, pcUrl, peek, place, read, readBackup, restore, save, say, startSync, stopSync, sync, upgrade, wakeSync, write } from './store.js';
-import { amount, boss, bossHours, did, isOn, keepXP, lanes, newTask, parse, plan, plus, prayers, praying, removeTask, setAmount, share, tick, tickedAt, winBoss, ymd } from './core.js';
+import { amount, boss, bossHours, did, isOn, keepXP, habits, newTask, parse, plan, plus, prayers, praying, removeTask, score, setAmount, share, tick, tickedAt, winBoss, ymd, zoneOf } from './core.js';
 import { CITIES, PATHS, PHONE } from './data.js';
 import { T, isAr, clockText, dateText, mmss, timeOf } from './i18n.js';
 import * as gwen from './gwen.js';
 import * as walk from './walk.js';
 import * as S from './screens.js';
+import * as body from './figure.js';
 
-const { ui } = S, today = () => ymd(new Date()), find = id => D.tasks.find(t => t.id === id), app = document.getElementById('app');
+const { ui } = S, today = () => ymd(new Date()), find = id => D.tasks.find(t => t.id === id), app = document.getElementById('app'), root = document.documentElement;
 
 // ── Putting a screen on the page ──
-// Changes only what's different, so typed text, open rows and focus stay and the finish line can slide shut
+// Changes only what's different, so typed text, open rows and focus stay and what changes can move there
 function morph(a, b) {
   let x = a.firstChild;
   for (const y of [...b.childNodes]) {
@@ -26,7 +27,7 @@ function morph(a, b) {
       m.setAttribute(name, value);
       if (name === 'value' && m !== document.activeElement) m.value = value;
     }
-    morph(m, y);
+    if (m.dataset.own === undefined) morph(m, y); // the lines and the rolling numbers fill themselves
     if (m.dataset.v !== undefined && m.tagName === 'SELECT') m.value = m.dataset.v;
   }
   while (x) { const gone = x; x = x.nextSibling; gone.remove(); }
@@ -49,22 +50,43 @@ function view() {
     case 'clean': return S.cleanPage();
   }
 }
-let shown = null, bar = '';
+let shown = null, bar = '', top = 0; // top: where the new screen starts
 function render() {
-  const box = document.createElement('template'), page = view();
+  const box = document.createElement('template'), page = view(), turned = shown !== null && shown !== location.hash;
+  const old = turned ? [...app.children].filter(el => !el.matches('nav')).map(el => [el, el.getBoundingClientRect()]) : [];
   if (!page && location.hash !== '#/') history.replaceState({ d: depth }, '', '#/');
   box.innerHTML = (page || S.todayPage()).s;
   morph(app, box.content);
-  if (shown !== location.hash) {
-    if (shown !== null) app.querySelector('main').focus({ preventScroll: true });
-    shown = location.hash; toEnd();
+  if (turned) {
+    scrollTo(0, top); top = 0;
+    app.querySelector('main').focus({ preventScroll: true });
+    for (const [el, r] of old) if (!el.isConnected) { // the old screen fades out over the new one
+      Object.assign(el.style, { top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px' });
+      ghost.append(el); el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }).onfinish = () => el.remove();
+    }
   }
-  const color = getComputedStyle(document.documentElement).backgroundColor;
-  if (color !== bar) { bar = color; document.querySelector('meta[name=theme-color]').content = color; if (N) N.bars(...color.match(/\d+/g).slice(0, 3).map(Number)); }
+  if (shown !== location.hash) { shown = location.hash; toEnd(); }
+  app.querySelectorAll('.roll').forEach(rollTo);
+  body.look();
+  const color = getComputedStyle(root).backgroundColor;
+  if (color !== bar) { bar = color; document.querySelector('meta[name=theme-color]').content = color; body.repaint(); if (N) N.bars(...color.match(/\d+/g).slice(0, 3).map(Number)); }
+}
+const ghost = document.getElementById('ghost');
+// The digits that changed roll to their new value. Half a second later it is plain text again.
+function rollTo(el) {
+  const to = el.dataset.n, was = el.was; if (was === to) return;
+  el.was = to; el.textContent = to;
+  if (body.calm()) return;
+  const n = v => +String(v).replace(/[^\d.]/g, ''), old = (was || '').padStart(to.length), up = n(to) >= n(was || 0);
+  el.replaceChildren(...[...to].map((c, i) => {
+    const o = old[old.length - to.length + i], d = document.createElement('span');
+    d.className = o === c ? 'dg' : up ? 'dg up' : 'dg dn'; d.dataset.c = c; d.dataset.o = o === c || o === ' ' ? '' : o; d.textContent = c; return d;
+  }));
+  setTimeout(() => { if (el.was === to) el.textContent = to; }, 600);
 }
 let due = false;
 const draw = () => { if (!due) { due = true; queueMicrotask(() => { due = false; render(); }); } };
-const toEnd = () => { if (route()[0] === 'gwen') scrollTo(0, document.documentElement.scrollHeight); };
+const toEnd = () => { if (route()[0] === 'gwen') scrollTo(0, root.scrollHeight); };
 
 // ── Moving around ──
 // d = how many screens deep. 0 is always Today, so Back walks home and then leaves the app.
@@ -72,9 +94,9 @@ let depth = 0;
 const tops = {};
 history.scrollRestoration = 'manual';
 function go(href, replace) {
-  tops[location.hash] = scrollY; ui.day = ui.entry = '';
+  tops[location.hash] = scrollY; ui.day = ui.entry = ''; top = 0;
   if (replace && depth) history.replaceState({ d: depth }, '', href); else history.pushState({ d: ++depth }, '', href);
-  scrollTo(0, 0); draw();
+  draw();
 }
 const back = () => { if (depth) history.back(); else draw(); };
 function tab(href) {
@@ -84,7 +106,7 @@ function tab(href) {
 addEventListener('popstate', () => {
   depth = history.state ? history.state.d : 0; ui.day = ui.entry = '';
   if (gwen.talk.voice) gwen.hangUp();
-  render(); if (route()[0] !== 'gwen') scrollTo(0, tops[location.hash] || 0);
+  top = tops[location.hash] || 0; render();
 });
 // A page opened straight from a notification or the widget gets Today underneath it
 function arrive() {
@@ -119,6 +141,12 @@ function sure(text, yes) {
   return new Promise(ok => { ask.onclose = () => ok(ask.returnValue === 'yes'); });
 }
 const buzz = ms => { if (N && navigator.vibrate) navigator.vibrate(ms); };
+// Runs something that earns XP. A new level gets its moment.
+function earn(change) {
+  const before = score(D).level; change();
+  const now = score(D).level;
+  if (now > before) { body.pop(); buzz([12, 60, 12, 60, 40]); tell(T('Level {0}', now)); }
+}
 
 // ── Taps ──
 const toAdd = () => { document.querySelector('.add input')?.focus(); if (N) N.keyboard(); };
@@ -138,13 +166,15 @@ const act = {
   tick(id, day) {
     const t = find(id), n = t.count && amount(t, day), now = day === today();
     if (t.count && now && !t.steps && t.count.target > 12) { ui.entry = ui.entry === id ? '' : id; render(); document.querySelector('.entry input')?.select(); return; }
-    if (t.count && now && !t.steps) setAmount(D, t, day, n + (did(t, day) ? -1 : 1));
-    else if (t.recurring) tick(D, t, day, !did(t, day));
-    else tick(D, t, day, !t.done.length);
+    earn(() => {
+      if (t.count && now && !t.steps) setAmount(D, t, day, n + (did(t, day) ? -1 : 1));
+      else if (t.recurring) tick(D, t, day, !did(t, day));
+      else tick(D, t, day, !t.done.length);
+    });
     if (did(t, day)) buzz(12);
     save(day);
   },
-  all(id) { ui.entry = ''; tick(D, find(id), today(), true); buzz(12); save(); },
+  all(id) { ui.entry = ''; earn(() => tick(D, find(id), today(), true)); buzz(12); save(); },
   pickDay(_, day) { ui.day = ui.day === day ? '' : day; draw(); },
   day(id, k) {
     const t = find(id), all = [0, 1, 2, 3, 4, 5, 6], on = t.days.length ? t.days : all, next = on.includes(+k) ? on.filter(d => d !== +k) : [...on, +k].sort();
@@ -156,7 +186,7 @@ const act = {
     if (!t.stats.length) delete t.stats; save();
   },
   move(id, by) {
-    const L = lanes(D), a = D.tasks.indexOf(find(id)), b = D.tasks.indexOf(L[L.indexOf(find(id)) + +by]);
+    const L = habits(D), a = D.tasks.indexOf(find(id)), b = D.tasks.indexOf(L[L.indexOf(find(id)) + +by]);
     [D.tasks[a], D.tasks[b]] = [D.tasks[b], D.tasks[a]]; save();
   },
   remove(id) {
@@ -173,7 +203,7 @@ const act = {
   },
   learn(id, i) {
     const old = (D.player.skills || {})[id] || {}, at = old.at || [];
-    D.player.skills = { ...D.player.skills, [id]: { ...old, on: old.on ?? true, at: +i < at.length ? at.slice(0, -1) : [...at, today()] } };
+    earn(() => { D.player.skills = { ...D.player.skills, [id]: { ...old, on: old.on ?? true, at: +i < at.length ? at.slice(0, -1) : [...at, today()] } }; });
     buzz(12); save();
   },
   follow(id, _, el) { D.player.skills = { ...D.player.skills, [id]: { at: [], ...(D.player.skills || {})[id], on: el.getAttribute('aria-checked') !== 'true' } }; save(); },
@@ -183,7 +213,7 @@ const act = {
   winBoss() {
     const b = boss(D.player, today());
     if (N) N.stopBoss();
-    if (b && b.state === 'on') { winBoss(D, b); buzz([12, 80, 40]); save(); } else draw();
+    if (b && b.state === 'on') { earn(() => winBoss(D, b)); buzz([12, 80, 40]); save(); } else draw();
   },
   skipBoss() { const d = today(); if (N) N.stopBoss(); D.player.bosses = { ...D.player.bosses, [d]: { ...(D.player.bosses || {})[d], off: 1 } }; save(); back(); },
   hey() { N.heyGwen(!N.heyGwenOn()); },
@@ -198,7 +228,8 @@ const act = {
   },
   testAlert() { const body = T('This is how a reminder looks.'); if (N) N.show('DayTrack', body); else new Notification('DayTrack', { body }); },
   bossOn(_, __, el) { hours({ on: el.getAttribute('aria-checked') !== 'true' }); },
-  look(_, v) { write('dt_look', v); document.documentElement.dataset.look = v; draw(); },
+  look(_, v) { write('dt_look', v); root.dataset.look = v; draw(); },
+  motion(_, v) { write('dt_motion', v); setMotion(); draw(); },
   backup() {
     const name = `daytrack-backup-${today()}.json`, text = backup();
     if (N) return say(N.saveFile(name, text) ? T('Saved to Downloads as {0}', name) : T('The backup could not be saved.'));
@@ -262,7 +293,7 @@ const change = {
 };
 const send = {
   add: () => addTyped(),
-  amount(form, id) { ui.entry = ''; setAmount(D, find(id), today(), +form.n.value); if (did(find(id), today())) buzz(12); save(); },
+  amount(form, id) { ui.entry = ''; earn(() => setAmount(D, find(id), today(), +form.n.value)); if (did(find(id), today())) buzz(12); save(); },
   ask(form) { const text = form.text.value; if (gwen.talk.busy || !text.trim()) return; form.reset(); ui.draft = ''; gwen.ask(text); },
   claudeKey(form) { const ok = gwen.setClaudeKey(form.key.value.trim()); say(ok ? T('Saved. Gwen answers on this device now.') : T('A Claude key starts with sk-ant-')); if (ok) form.reset(); draw(); },
   async join(form) {
@@ -277,9 +308,25 @@ const send = {
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-do], a[href^="#/"]');
+  if (held.open) { held.open = false; e.preventDefault(); return; }
   if (!el || el.disabled || el.tagName === 'A' && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
   if (el.tagName === 'A') e.preventDefault();
   if (el.dataset.do) act[el.dataset.do](el.dataset.id, el.dataset.v, el); else (el.closest('nav') ? tab : go)(el.getAttribute('href'));
+});
+// Holding a habit opens it, on a computer a right click does. A tap on a part of the body ticks its habit, or shows the move again.
+const held = { timer: 0, open: false, x: 0, y: 0 };
+function openHeld(el) { held.open = true; root.classList.add('held'); write('dt_held', '1'); buzz(18); go(el.dataset.hold); }
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest('[data-hold]'); clearTimeout(held.timer); held.open = false;
+  if (el && e.pointerType !== 'mouse') { held.x = e.clientX; held.y = e.clientY; held.timer = setTimeout(openHeld, 420, el); }
+});
+document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - held.x, e.clientY - held.y) > 10) clearTimeout(held.timer); });
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { clearTimeout(held.timer); root.classList.remove('held'); });
+document.addEventListener('contextmenu', e => { const el = e.target.closest('[data-hold]'); if (!el && !held.open) return; e.preventDefault(); if (el && !held.open) { openHeld(el); held.open = false; root.classList.remove('held'); } });
+addEventListener('part', e => {
+  if (route()[0]) return body.play();
+  const day = today(), mine = habits(D).filter(t => zoneOf(t) === e.detail && (isOn(t, day) || did(t, day))), t = mine.find(t => !did(t, day)) || mine.length === 1 && mine[0];
+  if (t) act.tick(t.id, day);
 });
 document.addEventListener('change', e => { const { on, id } = e.target.dataset; if (on) change[on](id, e.target.value, e.target); });
 document.addEventListener('submit', e => { const { send: to, id } = e.target.dataset; if (to) { e.preventDefault(); send[to](e.target, id); } });
@@ -288,7 +335,7 @@ document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
   if (e.key === 'Escape' && !ask.open) { if (typing) e.target.blur(); else if (PANEL) fetch('/__dt/panel', { method: 'POST' }).catch(() => {}); else back(); }
   if (typing || e.ctrlKey || e.metaKey || e.altKey || locked || route()[0]) return;
-  const t = lanes(D)[e.key - 1];
+  const t = habits(D)[e.key - 1];
   if (t) act.tick(t.id, today());
   else if (e.key === '/') { e.preventDefault(); toAdd(); }
 });
@@ -315,7 +362,7 @@ function armNow() {
     await sync(); // it can be done on the phone by now
     const p = alarms(next - 1), ring = [...p.at.filter(x => x[0] === next).map(x => [x[1], p.items[x[1]]]), ...p.bosses.filter(b => b.at === next).map(b => ['boss', b])];
     if (Date.now() - next < 6e5) for (const [tag, x] of ring) {
-      const body = x.open ? S.list(lanes(D).filter(t => isOn(t, today()) && !did(t, today())).map(t => t.name)) : x.body;
+      const body = x.open ? S.list(habits(D).filter(t => isOn(t, today()) && !did(t, today())).map(t => t.name)) : x.body;
       if (body) new Notification(x.title, { body, tag }).onclick = () => EXE ? fetch('/__dt/show', { method: 'POST' }) : focus();
     }
     armNow();
@@ -326,7 +373,7 @@ function widget() {
   const day = today(), here = place();
   return {
     day, ar: isAr(), rest: T('Rest'), empty: T('No habits yet'), more: T('{0} more', '{0}'),
-    lanes: lanes(D).map(t => ({ id: t.id, name: t.name, days: t.days, done: did(t, day) ? (tickedAt(D, t, day) ? clockText(timeOf(tickedAt(D, t, day)), true) : '✓') : '', share: share(t, day), steps: !!t.steps })),
+    habits: habits(D).map(t => ({ id: t.id, name: t.name, days: t.days, done: did(t, day) ? (tickedAt(D, t, day) ? clockText(timeOf(tickedAt(D, t, day)), true) : '✓') : '', share: share(t, day), steps: !!t.steps, zone: zoneOf(t) })),
     names: Array.from({ length: 7 }, (_, i) => dateText(plus('2026-01-04', i), { weekday: 'long' })),
     prayers: here ? Array.from({ length: 30 }, (_, i) => plus(day, i)).flatMap(d => prayers(d, here.lat, here.lon).map(p => [new Date(d + 'T00:00:00').setMinutes(p.min), `${T(p.name)} ${clockText(p.min)}`])) : [],
   };
@@ -365,7 +412,7 @@ async function pcState() {
   draw();
 }
 function resume() {
-  if (N) { takeActions(); takeShare(); if (walk.live || lanes(D).some(t => t.steps)) N.readSteps(); gwen.pullTexts(); }
+  if (N) { takeActions(); takeShare(); if (walk.live || habits(D).some(t => t.steps)) N.readSteps(); gwen.pullTexts(); }
   wakeSync(); arm(); draw(); checkUpdate();
 }
 window.dt = {
@@ -379,7 +426,7 @@ window.dt = {
   steps(s) {
     if (!s) return;
     walk.setSteps(s.today);
-    const t = lanes(D).find(t => t.steps && t.count), day = today();
+    const t = habits(D).find(t => t.steps && t.count), day = today();
     let n = 0;
     if (t) for (const [d, k] of Object.entries({ ...s.days, [day]: s.today })) if (d >= (t.createdAt || day) && d <= day && k > amount(t, d)) { setAmount(D, t, d, k); n++; }
     if (n) save();
@@ -439,16 +486,19 @@ let messages = 0;
 document.addEventListener('gwen', () => { const more = gwen.chat.length + gwen.talk.busy !== messages; messages = gwen.chat.length + gwen.talk.busy; draw(); if (more) setTimeout(toEnd); });
 matchMedia('(min-width: 900px)').addEventListener('change', draw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+function setMotion() { const m = S.motion(); root.dataset.motion = m === 'less' || m === 'auto' && still.matches ? 'less' : 'on'; }
+still.addEventListener('change', () => { setMotion(); draw(); });
 
 // ── Start ──
-document.documentElement.lang = isAr() ? 'ar' : 'en'; document.documentElement.dir = isAr() ? 'rtl' : 'ltr';
-document.documentElement.dataset.look = S.look();
+root.lang = isAr() ? 'ar' : 'en'; root.dir = isAr() ? 'rtl' : 'ltr';
+root.dataset.look = S.look(); setMotion();
 // Android makes every font bigger by the phone's own text size. The boss clock already fills the screen, so app.css takes that out again
-document.documentElement.style.setProperty('--zoom', parseFloat(getComputedStyle(document.body).fontSize) / 17);
+root.style.setProperty('--zoom', parseFloat(getComputedStyle(document.body).fontSize) / 16);
 load(); upgrade(); arrive(); walk.resume();
 if (lockOn()) { locked = true; unlock(); }
 if (N) N.words(JSON.stringify(Object.fromEntries(PHONE.map(s => [s, T(s)]))));
-render(); gwen.tellPhone(); resume(); pcState();
+render(); body.start(); gwen.tellPhone(); resume(); pcState();
 if (/[?&]talk=1/.test(location.search)) gwen.converse(true);
 if (PANEL || /[?&]add=1/.test(location.search)) toAdd();
 if (!N && !EXE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

@@ -46,7 +46,7 @@ final class Phone {
 
     // A notification that opens `page` of the app when it's tapped
     static Notification.Builder note(Context c, String channel, String title, String body, String page) {
-        return new Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_notification).setColor(c.getColor(R.color.track))
+        return new Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_notification).setColor(c.getColor(R.color.hot))
                 .setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
                 .setAutoCancel(true).setContentIntent(MainActivity.open(c, page));
     }

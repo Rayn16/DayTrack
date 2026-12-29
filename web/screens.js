@@ -1,9 +1,8 @@
 // What every screen looks like. Each function returns the HTML of a page; app.js puts it on screen and handles the taps.
 import { D, N, EXE, link, pcUrl, place, read } from './store.js';
-import { STAT_BASE, amount, bars, between, boss, bossHours, bossXP, cleanRun, did, dow, isOn, lanes, levelOf, nextPrayer, parse, pathOf, plus, prayers, score, share, statsOf, tickedAt, todos, walkSums, xpAt, ymd } from './core.js';
-import { BODY_STATS, CITIES, PATHS, STATS } from './data.js';
+import { STAT_BASE, amount, around, boss, bossHours, bossXP, cleanRun, did, dow, isOn, habits, levelOf, moveOf, nextPrayer, parse, pathOf, plus, prayers, score, share, statsOf, tickedAt, todos, walkSums, xpAt, ymd, zoneOf } from './core.js';
+import { BODY_STATS, CITIES, PATHS, STATS, STAT_ZONE, ZONES } from './data.js';
 import { T, isAr, clockText, dateText, dayText, hourText, mmss, num, spanText, timeOf } from './i18n.js';
-import { BACK, FRONT } from './body.js';
 import * as gwen from './gwen.js';
 import * as walk from './walk.js';
 
@@ -28,32 +27,58 @@ export const wide = () => screen.matches;
 // What the page itself remembers: the open prayer row, the day picked on a habit, the text being typed …
 export const ui = { pray: false, day: '', entry: '', typed: '', draft: '', update: 0, build: 0, pc: null };
 
-function page(name, { title, sub, side, back, tab }, body) {
-  const at = t => t && tab === t && h` aria-current="page"`, big = wide();
-  const nav = (big || tab) && h`<nav aria-label="${T('Screens')}"><a href="#/"${at('today')}>${T('Today')}</a><a href="#/level"${at('level')}>${T('Level {0}', score(D).level)}</a><a href="#/gwen"${at('gwen')}>Gwen</a>${big && h`<a href="#/settings"${at('settings')}>${T('Settings')}</a>`}</nav>`;
-  const head = title && h`<div class="title"><h1>${title}</h1>${sub && h`<p>${sub}</p>`}</div>`, bar = !big || name === 'today';
-  return h`<header class="top">${back && !at(tab) && h`<a class="back" href="#/${back[0]}" data-do="back">${ICON.back}${back[1]}</a>`}${bar && head}${bar && side}${big && nav}</header>
-<main class="${name}" data-k="${location.hash}" tabindex="-1">${!bar && (title || side) && h`<header class="head">${head}${side}</header>`}${body}</main>${!big && nav}`;
+// stage: what stands next to the words: the body, on phones only on the pages that are about it, on a computer always
+function page(name, { title, sub, side, back, tab, stage }, body) {
+  const at = t => tab === t && h` aria-current="page"`, big = wide(), tabs = ['today', 'level', 'gwen', ...(big ? ['settings'] : [])];
+  const nav = (big || tab) && h`<nav aria-label="${T('Screens')}" data-k="nav" style="--n: ${tabs.length}; --at: ${tabs.indexOf(tab || (back && !back[0] ? 'today' : 'level'))}"><a href="#/"${at('today')}>${T('Today')}</a><a href="#/level"${at('level')}>${T('Level {0}', score(D).level)}</a><a href="#/gwen"${at('gwen')}>Gwen</a>${big && h`<a href="#/settings"${at('settings')}>${T('Settings')}</a>`}<i></i></nav>`;
+  return h`${big && nav}${big && (stage || (name === 'level' || back && back[0] === 'level' ? levelStage() : todayStage()))}<div class="page ${name}" data-k="${location.hash}">
+<header class="top">${back && !tab && h`<a class="back" href="#/${back[0]}" data-do="back">${ICON.back}${back[1]}</a>`}<div class="title"><h1>${title}</h1>${sub && h`<p>${sub}</p>`}</div>${side}</header>
+${!big && stage}
+<main class="${name}" tabindex="-1">${body}</main></div>${!big && nav}`;
 }
 
-// ── Lanes and to-dos ──
-const countText = (t, n) => t.count.target > 999 ? n ? num(n) : '' : `${num(n)}/${num(t.count.target)}`;
-const cell = (t, day, bare) => {
-  const done = did(t, day), at = tickedAt(D, t, day), on = isOn(t, day);
-  return h`<button class="cell" data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(done)}" aria-label="${done ? at ? T('{0}, done at {1}', t.name, clockText(timeOf(at))) : T('{0}, done', t.name) : T('{0}, not done yet', t.name)}">
-<span class="fill" style="scale: ${share(t, day)} 1"></span>${done ? h`<b>${at ? clockText(timeOf(at), true) : ICON.check}</b>` : !on && !bare && h`<small>${T('Rest')}</small>`}</button>`;
-};
-export function lane(t, i, day, days) {
-  const past = range(days).filter(k => did(t, plus(day, k - days))).length;
-  return h`<div class="lane" data-k="${t.id}"><span class="n" aria-hidden="true">${i + 1}</span><a class="name" href="#/habit/${encodeURIComponent(t.id)}"><span>${t.name}</span>${t.count && h`<small>${countText(t, amount(t, day))}</small>`}</a>
-<span class="run" role="img" aria-label="${T('{0} of the last {1} days', past, days)}">${bars(t, day, days).map(b => h`<i${b.thin && h` class="thin"`} style="grid-column: ${b.a} / ${b.b}"></i>`)}</span>${cell(t, day)}</div>${entry(t, day)}`;
+// ── The body ──
+// scene: what figure.js shows on it. tall: the pixels its labels need above each other, so a long list gets a taller stage
+const stage = (scene, inner, tall = 0) => h`<div class="stage" data-k="${scene.page}" data-scene="${JSON.stringify(scene)}"${tall > 0 && h` style="--tall: ${tall}"`}><svg class="wires" data-own aria-hidden="true"></svg>${inner}</div>`;
+const tallest = (spots, row) => row * Math.max(...['l', 'r'].map(s => spots.filter(p => p.side === s).length));
+// How much of each part is done today: the parts of two habits need both
+function litToday(day) {
+  const parts = {};
+  for (const t of habits(D)) if (isOn(t, day) || did(t, day)) (parts[zoneOf(t)] = parts[zoneOf(t)] || []).push(share(t, day));
+  return Object.fromEntries(Object.entries(parts).map(([z, a]) => [z, +(a.reduce((x, y) => x + y) / a.length).toFixed(3)]));
 }
-const entry = (t, day) => ui.entry === t.id && h`<form class="entry" data-k="entry" data-send="amount" data-id="${t.id}"><label><span class="sr">${t.name}</span><input name="n" type="number" inputmode="decimal" min="0" step="any" value="${amount(t, day) || ''}" placeholder="0"></label><span>/ ${num(t.count.target)} ${t.count.unit || ''}</span><button>${T('Save')}</button><button type="button" data-do="all" data-id="${t.id}">${T('All done')}</button></form>`;
+const countText = (t, n) => t.count.target > 999 ? n ? num(n) : '' : `${num(n)}/${num(t.count.target)}`;
+const doneAt = (t, day, bare) => { const at = tickedAt(D, t, day); return at ? clockText(timeOf(at), bare) : ''; };
+// The days before today, then today's own block
+const strip = (t, day, days) => h`<span class="strip" role="img" aria-label="${T('{0} of the last {1} days', range(days).filter(k => did(t, plus(day, k - days))).length, days)}">${range(days).map(k => { const d = plus(day, k - days); return h`<i class="${did(t, d) ? 'y' : isOn(t, d) ? '' : 'off'}"></i>`; })}<i class="now" style="--part: ${share(t, day)}"></i></span>`;
+const tickText = (t, day) => did(t, day) ? doneAt(t, day) ? T('{0}, done at {1}', t.name, doneAt(t, day)) : T('{0}, done', t.name) : T('{0}, not done yet', t.name);
+const tickAttrs = (t, day) => h`data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(did(t, day))}"`;
+function label(t, day, p, days) {
+  const small = did(t, day) ? doneAt(t, day, true) || T('Done') : !isOn(t, day) ? T('Rest') : t.count ? countText(t, amount(t, day)) : '', href = '#/habit/' + encodeURIComponent(t.id);
+  return h`<div class="tag ${p.side}${did(t, day) && ' on'}" style="--y: ${p.y.toFixed(3)}; --i: ${p.i}" data-k="${t.id}" data-spot="${p.zone}" data-side="${p.side}"><button ${tickAttrs(t, day)} data-hold="${href}" aria-label="${tickText(t, day)}"><b>${t.name}</b>${strip(t, day, days)}<small>${small}</small></button><a class="open" href="${href}">${T('Open')}<span class="sr"> ${t.name}</span></a></div>`;
+}
+function todayStage() {
+  const day = today(), L = habits(D), on = L.filter(t => isOn(t, day)), full = on.length > 0 && on.every(t => did(t, day)), spots = around(L.map(zoneOf)), sum = on.reduce((n, t) => n + share(t, day), 0);
+  return stage({ page: 'today', day, lit: litToday(day), ring: [on.length ? +(sum / on.length).toFixed(4) : 0, on.length || 1], all: full }, h`<p class="sr">${T('Your body. A part lights up when its habit is done.')}</p>${L.map((t, i) => label(t, day, spots[i], wide() ? 28 : 7))}`, tallest(spots, L.some(t => t.name.length > 12) ? 84 : 62)); // a long name takes two lines
+}
+const levels = s => Object.fromEntries(STATS.map(([k]) => [k, levelOf(s.st[k] || 0, STAT_BASE)]));
+function levelStage() {
+  const s = score(D), lv = levels(s), body = STATS.slice(0, BODY_STATS), mind = STATS.slice(BODY_STATS), top = Math.max(5, ...body.map(([k]) => lv[k])), spots = around(body.map(([k]) => STAT_ZONE[k])), from = xpAt(s.level);
+  return stage({ page: 'level', stats: [...body.map(([k]) => lv[k]), mind.reduce((n, [k]) => n + lv[k], 0) / mind.length].map(v => +Math.max(.12, Math.min(1, v / top) ** 2).toFixed(2)), // the head: everything that isn't a muscle
+    ring: [+((s.xp - from) / (xpAt(s.level + 1) - from)).toFixed(4), 1] }, body.map(([k, name], i) => h`<div class="tag stat ${spots[i].side}" style="--y: ${spots[i].y.toFixed(3)}; --i: ${i}" data-k="${k}" data-spot="${spots[i].zone}" data-side="${spots[i].side}"><b>${T(name)}</b> <em>${roll(lv[k])}</em></div>`), tallest(spots, 62));
+}
+// A number that rolls to its new value (roll() in app.js)
+const roll = v => h`<span class="roll" data-own data-n="${v}">${v}</span>`;
+// One habit as a row, where there is no body: in the chat and in the list
+const habitRow = (t, day) => h`<div class="todo" data-k="${t.id}"><button class="box" ${tickAttrs(t, day)} aria-label="${tickText(t, day)}"><i>${ICON.check}</i></button><a href="#/habit/${encodeURIComponent(t.id)}">${t.name}</a>${strip(t, day, 7)}<span>${did(t, day) ? doneAt(t, day, true) : !isOn(t, day) ? T('Rest') : t.count ? countText(t, amount(t, day)) : ''}</span></div>`;
+
+// ── To-dos ──
+const entry = day => { const t = ui.entry && habits(D).find(t => t.id === ui.entry); return t && t.count && h`<form class="entry" data-k="entry" data-send="amount" data-id="${t.id}"><label><b>${t.name}</b><input name="n" type="number" inputmode="decimal" min="0" step="any" value="${amount(t, day) || ''}" placeholder="0"></label><span>/ ${num(t.count.target)} ${t.count.unit || ''}</span><button class="btn main">${T('Save')}</button><button class="btn" type="button" data-do="all" data-id="${t.id}">${T('All done')}</button></form>`; };
 function when(t, day, headed) {
   const time = t.reminder && t.reminder.type === 'time' ? clockText(t.reminder.time) : '';
   return headed && !(t.date < day) ? time : !t.date || t.date === day ? time || (t.date ? T('Today') : '') : list([dayText(t.date), time].filter(Boolean));
 }
-const todoRow = (t, day, headed) => h`<div class="todo" data-k="${t.id}"><button class="box" data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(t.done.length)}" aria-label="${t.name}"><i>${t.done.length > 0 && ICON.check}</i></button><a href="#/todo/${encodeURIComponent(t.id)}">${t.name}</a><span${t.date && t.date < day && !t.done.length && h` class="late"`}>${when(t, day, headed)}</span></div>`;
+const todoRow = (t, day, headed) => h`<div class="todo" data-k="${t.id}"><button class="box" data-do="tick" data-id="${t.id}" data-v="${day}" aria-pressed="${yn(t.done.length)}" aria-label="${t.name}"><i>${ICON.check}</i></button><a href="#/todo/${encodeURIComponent(t.id)}"><span>${t.name}</span></a><span${t.date && t.date < day && !t.done.length && h` class="late"`}>${when(t, day, headed)}</span></div>`;
 // Late ones first, then today by time, then the ones with no day, then what's coming
 function openTodos(day) {
   const key = t => (!t.date ? day + '~' : t.date < day ? '0' + t.date : t.date + ' ') + (t.reminder && t.reminder.time || '99');
@@ -67,6 +92,7 @@ function prayRow(here, now) {
 function prayHead(here, now) {
   if (!here) return h`<a class="pray" href="#/settings"><b>${T('Prayer times')}</b><small>${T('Pick your city')}</small></a>`;
   const p = nextPrayer(here, now);
+  if (wide()) return h`<p class="pray"><b>${T(p.name)} ${clockText(p.min)}</b><small>${T('in {0}', spanText(p.in))}</small></p>`; // there the row of all five always shows
   return h`<button class="pray" data-do="pray" aria-expanded="${yn(ui.pray)}"><b>${T(p.name)} ${clockText(p.min)}</b><small>${T('in {0}', spanText(p.in))}</small></button>`;
 }
 
@@ -80,19 +106,19 @@ function reading() {
 }
 
 export function todayPage() {
-  const now = new Date(), day = ymd(now), big = wide(), days = big ? 35 : 7, L = lanes(D), on = L.filter(t => isOn(t, day)), s = score(D, day), here = place();
+  const now = new Date(), day = ymd(now), big = wide(), L = habits(D), on = L.filter(t => isOn(t, day)), s = score(D, day), here = place();
   const last = Math.max(0, ...on.map(t => tickedAt(D, t, day))), full = on.length && on.every(t => did(t, day));
   const line = [full ? last ? on.length > 1 ? T('All {0} done at {1}', on.length, clockText(timeOf(last))) : T('Done at {0}', clockText(timeOf(last))) : T('All done') : dateText(day, { day: 'numeric', month: 'long' }), s.leveledToday && T('level {0} reached', s.level)];
   const b = boss(D.player, day), todo = openTodos(day), groups = new Map();
   if (big) for (const t of todo) { const d = t.date > day ? t.date : day; groups.set(d, [...(groups.get(d) || []), t]); }
-  return page('today', { tab: 'today', title: dateText(day, { weekday: 'long' }), sub: list(line.filter(Boolean)), side: big && here ? prayRow(here, now) : prayHead(here, now) }, h`
-${!big && here && ui.pray && prayRow(here, now)}
-<div class="scale" aria-hidden="true">${big ? range(5).map(i => h`<span>${dateText(plus(day, i * 7 - 35), { day: 'numeric', month: 'short' })}</span>`) : range(7).map(i => h`<span>${dateText(plus(day, i - 7), { weekday: 'narrow' })}</span>`)}<b>${T('Today')}</b></div>
-<section class="track" aria-label="${T('Habits')}">${L.map((t, i) => lane(t, i, day, days))}${!L.length && h`<p>${T('No habits yet. Type one below, like "pushups every day", and it gets a lane here.')}</p>`}</section>
-${b && b.state === 'on' && !b.off && h`<a class="lane boss" href="#/boss"><span class="n" aria-hidden="true">${L.length + 1}</span><span class="name">${T(b.name)}: ${T(b.task)}</span><span class="left" data-until="${b.until}">${mmss(b.until - now)}</span></a>`}
-<section class="todos" aria-label="${T('To-dos')}">${N && !N.notifOn() && h`<button class="note" data-do="askNotif">${T('Android is blocking DayTrack\'s alerts.')} <b>${T('Turn on')}</b></button>`}${ui.update > ui.build && h`<button class="note" data-do="update">${T('A new DayTrack is ready.')} <b>${T('Update')}</b></button>`}
+  return page('today', { tab: 'today', title: dateText(day, { weekday: 'long' }), sub: list(line.filter(Boolean)), side: prayHead(here, now), stage: todayStage() }, h`
+${here && (big || ui.pray) && prayRow(here, now)}
+${entry(day)}
+${b && b.state === 'on' && !b.off && h`<a class="fight" href="#/boss" data-k="fight"><span>${T(b.name)}<small>${T(b.task)}</small></span><b data-until="${b.until}">${mmss(b.until - now)}</b></a>`}
+<section class="todos" aria-label="${T('To-dos')}">${!L.length && h`<p class="empty">${T('No habits yet. Type one below, like "pushups every day", and it lights up its part of the body.')}</p>`}${L.length > 0 && !big && !localStorage.getItem('dt_held') && h`<p class="hint">${T('Tap a habit to tick it. Hold it to open it.')}</p>`}
+${N && !N.notifOn() && h`<button class="note" data-do="askNotif">${T('Android is blocking DayTrack\'s alerts.')} <b>${T('Turn on')}</b></button>`}${ui.update > ui.build && h`<button class="note" data-do="update">${T('A new DayTrack is ready.')} <b>${T('Update')}</b></button>`}
 <div class="list">${big ? [...groups].map(([d, list]) => h`<div data-k="${d}"><h2>${dayText(d)}</h2>${list.map(t => todoRow(t, day, true))}</div>`) : todo.map(t => todoRow(t, day))}</div>
-<form class="add" data-k="add" data-send="add"><label class="field"><span class="sr">${T('Add a to-do or a habit')}</span><input name="text" data-type="typed" placeholder="${T('Add: dentist Thursday at 4')}" autocomplete="off" enterkeyhint="done" maxlength="200">${big && !ui.typed && L.length > 1 && h`<span>${T('Keys 1 to {0} tick a lane', Math.min(9, L.length))}</span>`}</label>${ui.typed.trim() && reading()}</form></section>`);
+<form class="add" data-k="add" data-send="add"><label class="field"><span class="sr">${T('Add a to-do or a habit')}</span><input name="text" data-type="typed" placeholder="${T('Add: dentist Thursday at 4')}" autocomplete="off" enterkeyhint="done" maxlength="200"></label>${ui.typed.trim() ? reading() : big && L.length > 1 && h`<p class="hint">${T('Keys 1 to {0} tick a habit', Math.min(9, L.length))}</p>`}</form></section>`);
 }
 
 // ── Rows for settings ──
@@ -111,13 +137,13 @@ const statNames = t => Object.keys(statsOf(t)).sort((a, b) => statsOf(t)[b] - st
 const nextStep = p => p.steps[((D.player.skills || {})[p.id]?.at || []).length];
 
 export function habitPage(t) {
-  const day = today(), i = lanes(D).indexOf(t), week = plus(day, -dow(day)), wd = range(7).map(k => plus(week, k)), r = t.reminder, path = pathOf(t), next = path && nextStep(path), picked = ui.day, n = amount(t, picked), w = statsOf(t);
-  return page('habit', { back: ['', T('Today')] }, h`<section class="track">
-<div class="lane head"><span class="n" aria-hidden="true">${i + 1}</span><h1>${t.name}</h1>${cell(t, day)}</div>${entry(t, day)}
-<div class="weeks"><div class="w names" aria-hidden="true"><span></span>${wd.map(d => h`<span>${dateText(d, { weekday: 'narrow' })}</span>`)}</div>
-${range(12).map(k => { const from = plus(week, -7 * k), ds = range(7).map(x => plus(from, x)); return h`<div class="w"><span>${dateText(from, { day: 'numeric', month: 'short' })}</span>${ds.map(d => h`<button data-do="pickDay" data-v="${d}" aria-pressed="${yn(did(t, d))}" aria-label="${dayText(d)}"${d > day && h` disabled`}${(d === picked || d === day) && h` class="${d === picked ? 'picked' : 'now'}"`}><i></i></button>`)}<b>${ds.filter(d => did(t, d)).length}</b></div>`; })}</div>
-${picked && h`<div class="picked-day" data-k="${picked}"><span>${dayText(picked)}${t.count && n > 0 && h`: ${num(n)} ${t.count.unit || ''}`}</span><button data-do="tick" data-id="${t.id}" data-v="${picked}">${did(t, picked) ? T('Take the tick off') : T('Mark it done')}</button></div>`}
-</section>
+  const day = today(), i = habits(D).indexOf(t), week = plus(day, -dow(day)), wd = range(7).map(k => plus(week, k)), r = t.reminder, path = pathOf(t), next = path && nextStep(path), picked = ui.day, n = amount(t, picked), w = statsOf(t), zone = zoneOf(t), done = did(t, day), part = share(t, day);
+  return page('habit', { back: ['', T('Today')], title: t.name, sub: T('{0} of the last {1} days', range(28).filter(k => did(t, plus(day, k - 28))).length, 28),
+    stage: stage({ page: 'habit' + t.id, focus: zone, side: around(habits(D).map(zoneOf))[i].side, move: moveOf(t.name), lit: { [zone]: part }, ring: [part, 1] }, '') }, h`
+<button class="did" ${tickAttrs(t, day)} data-k="did" style="--part: ${part}"><b>${done ? doneAt(t, day) ? T('Done at {0}', doneAt(t, day)) : T('Done') : T('Mark it done')}</b>${t.count && h`<span>${num(amount(t, day))} / ${num(t.count.target)} ${t.count.unit || ''}</span>`}</button>${entry(day)}
+<section class="weeks" aria-label="${T('The last 12 weeks')}"><div class="w names" aria-hidden="true"><span></span>${wd.map(d => h`<span>${dateText(d, { weekday: 'narrow' })}</span>`)}</div>
+${range(12).map(k => { const from = plus(week, -7 * k), ds = range(7).map(x => plus(from, x)); return h`<div class="w" style="--i: ${k}"><span>${dateText(from, { day: 'numeric', month: 'short' })}</span>${ds.map(d => h`<button data-do="pickDay" data-v="${d}" aria-pressed="${yn(did(t, d))}" aria-label="${dayText(d)}"${d > day && h` disabled`} class="${d === picked ? 'picked' : d === day ? 'now' : isOn(t, d) ? '' : 'off'}"><i></i></button>`)}<b>${ds.filter(d => did(t, d)).length}</b></div>`; })}
+${picked && h`<div class="picked-day" data-k="${picked}"><span>${dayText(picked)}${t.count && n > 0 && h`: ${num(n)} ${t.count.unit || ''}`}</span><button class="btn" data-do="tick" data-id="${t.id}" data-v="${picked}">${did(t, picked) ? T('Take the tick off') : T('Mark it done')}</button></div>`}</section>
 <section class="rows">
 ${fold(T('Name'), t.name, h`<label class="field"><span class="sr">${T('Name')}</span><input data-on="name" data-id="${t.id}" value="${t.name}" maxlength="80" autocomplete="off"></label>`)}
 <div class="row days"><span>${T('Days')}</span><span>${wd.map((d, k) => h`<button data-do="day" data-id="${t.id}" data-v="${k}" aria-pressed="${yn(isOn(t, d))}" aria-label="${dateText(d, { weekday: 'long' })}"><i>${dateText(d, { weekday: 'narrow' })}</i></button>`)}</span></div>
@@ -125,7 +151,7 @@ ${fold(T('Remind me'), remindText(r), h`${pick(T('When'), 'remind', r ? r.type :
 ${fold(T('Goal'), t.count ? `${num(t.count.target)} ${t.count.unit || ''}` : T('Just done'), h`${input(T('How many'), 'target', t.count ? t.count.target : '', 'number', h` data-id="${t.id}" min="0" step="any" inputmode="decimal" placeholder="${T('none')}"`)}${t.count && input(T('Of what'), 'unit', t.count.unit || '', 'text', h` data-id="${t.id}" maxlength="20" placeholder="${T('pages')}"`)}${N && flip(T('Count my steps'), t.steps, 'steps', t.id)}`)}
 ${fold(T('Trains'), list(statNames(t)), h`<p class="hint">${t.stats && t.stats.length ? T('You picked these.') : T('Read from the name. Tap to pick your own, up to 3.')}</p><div class="chips">${STATS.map(([k, name]) => h`<button data-do="stat" data-id="${t.id}" data-v="${k}" aria-pressed="${yn(k in w)}">${T(name)}</button>`)}</div>`)}
 ${path && go(T('Next step'), next ? T(next[0]) : T('Path finished'), '#/path/' + path.id)}
-${lanes(D).length > 1 && h`<div class="row"><span>${T('Lane {0}', i + 1)}</span><span class="two"><button data-do="move" data-id="${t.id}" data-v="-1"${!i && h` disabled`}>${T('Up')}</button><button data-do="move" data-id="${t.id}" data-v="1"${i === lanes(D).length - 1 && h` disabled`}>${T('Down')}</button></span></div>`}
+${habits(D).length > 1 && h`<div class="row"><span>${T('Number {0}', i + 1)}</span><span class="two"><button data-do="move" data-id="${t.id}" data-v="-1"${!i && h` disabled`}>${T('Up')}</button><button data-do="move" data-id="${t.id}" data-v="1"${i === habits(D).length - 1 && h` disabled`}>${T('Down')}</button></span></div>`}
 ${fold(T('Delete habit'), '', h`<p class="hint">${T('Its days go too. The XP it earned stays.')}</p><button class="btn warn" data-do="remove" data-id="${t.id}">${T('Delete {0}', t.name)}</button>`, 'warn')}
 </section>`);
 }
@@ -144,44 +170,41 @@ ${r && r.type === 'time' && pick(T('Remind me'), 'before', before, [...new Set([
 }
 
 // ── Level ──
-const figure = (shapes, box, label, dim) => h`<svg role="img" aria-label="${label}" viewBox="${box}">${Object.entries(shapes).map(([k, d]) => k === 'rest' ? h`<path d="${d}" fill="var(--body)"/>` : h`<path d="${d}" fill="var(--track)" fill-opacity="${dim[k]}"/>`)}</svg>`;
 const follows = k => k && (k.on ?? (k.at || []).length > 0); // a path you've started shows until you hide it
 const steps = p => { const n = ((D.player.skills || {})[p.id]?.at || []).length; return h`<span class="steps" role="img" aria-label="${T('{0} of {1} steps learned', n, p.steps.length)}">${p.steps.map((_, i) => h`<i class="${i < n ? 'yes' : i === n ? 'next' : ''}"></i>`)}</span>`; };
 const walkRow = w => h`<a class="walk-row" href="#/walk/${w.id}"><span>${dayText(w.d)}</span><b>${(w.m / 1000).toFixed(2)} ${T('km')}</b><span class="v">${w.mov && w.m >= 50 ? `${mmss(w.mov / w.m * 1e6)} /${T('km')}` : ''}</span></a>`;
-const best = ms => mmss(ms).padStart(4, '0');
+const fastest = ms => mmss(ms).padStart(4, '0');
 
 export function levelPage() {
-  const day = today(), s = score(D, day), P = D.player, from = xpAt(s.level), size = xpAt(s.level + 1) - from, lap = (s.xp - from) / size * 100, lv = Object.fromEntries(STATS.map(([k]) => [k, levelOf(s.st[k] || 0, STAT_BASE)]));
-  const body = STATS.slice(0, BODY_STATS), mind = STATS.slice(BODY_STATS).sort((a, b) => lv[b[0]] - lv[a[0]]), top = Math.max(...body.map(([k]) => lv[k])), low = body.reduce((a, b) => lv[b[0]] < lv[a[0]] ? b : a);
-  const helper = lanes(D).filter(t => statsOf(t)[low[0]] >= .5).sort((a, b) => statsOf(b)[low[0]] - statsOf(a)[low[0]])[0], dim = Object.fromEntries(body.map(([k]) => [k, Math.max(.2, (lv[k] / top) ** 2).toFixed(2)]));
+  const day = today(), s = score(D, day), P = D.player, lv = levels(s);
+  const body = STATS.slice(0, BODY_STATS), mind = STATS.slice(BODY_STATS).sort((a, b) => lv[b[0]] - lv[a[0]]), top = Math.max(...body.map(([k]) => lv[k])), best = lv[mind[0][0]], low = body.reduce((a, b) => lv[b[0]] < lv[a[0]] ? b : a);
+  const helper = habits(D).filter(t => statsOf(t)[low[0]] >= .5).sort((a, b) => statsOf(b)[low[0]] - statsOf(a)[low[0]])[0];
   const mine = PATHS.filter(p => follows((P.skills || {})[p.id]) && nextStep(p)).sort((a, b) => (P.skills[b.id].at || []).length - (P.skills[a.id].at || []).length);
   const walks = [...(P.walks || [])].reverse(), book = Object.entries(P.book || {}), beaten = book.reduce((n, [, b]) => n + b.n, 0), fast = book.filter(([, b]) => b.best).sort((a, b) => a[1].best - b[1].best)[0], hours = bossHours(P);
-  return page('level', { tab: 'level', title: T('Level {0}', s.level), side: !wide() && h`<a class="icon" href="#/settings" aria-label="${T('Settings')}">${ICON.settings}</a>` }, h`
-<div class="lap"><svg role="img" aria-label="${T('{0}% of the lap to level {1}', Math.floor(lap), s.level + 1)}" viewBox="0 0 358 204" fill="none"><path d="M256 180A78 78 0 0 0 256 24H102A78 78 0 0 0 102 180Z" stroke="var(--track)" stroke-width="48"/><path d="M256 188A86 86 0 0 0 256 16H102A86 86 0 0 0 102 188ZM256 172A70 70 0 0 0 256 32H102A70 70 0 0 0 102 172Z" stroke="#fff" stroke-width="1.5"/><path d="M222 180H256A78 78 0 0 0 256 24H102A78 78 0 0 0 102 180Z" pathLength="100" stroke="#fff" stroke-width="8" stroke-dasharray="${lap.toFixed(2)} 100"/><path d="M222 156V204" stroke="#fff" stroke-width="4"/></svg>
-<p><b>${num(xpAt(s.level + 1) - s.xp)}</b>${T('XP to level {0}', s.level + 1)}</p></div>
-<div class="wide"><section class="stats"><h2>${top === lv[low[0]] ? T('Your body') : helper ? T('{0} is behind. {1} trains it', T(low[1]), helper.name) : T('{0} is behind. No habit trains it yet', T(low[1]))}</h2>
-<div class="figures">${figure(FRONT, '60 60 604 1330', T('Front of the body'), dim)}${figure(BACK, '784 60 604 1330', T('Back of the body'), dim)}<dl>${body.map(([k, name]) => h`<div><dt>${T(name)}</dt><dd>${lv[k]}</dd></div>`)}</dl></div>
-<dl class="mind">${mind.map(([k, name]) => h`<div><dt>${T(name)}</dt><dd>${lv[k]}</dd></div>`)}</dl></section>
-<section class="paths"><h2>${mine.length ? T('Next step on each path') : T('Skill paths')}</h2>${mine.length > 0 && h`<div class="track">${mine.map(p => { const [name, goal] = nextStep(p); return h`<a class="lane" href="#/path/${p.id}"><span class="name"><span>${T(name)}</span><small>${T(goal)}</small></span>${steps(p)}</a>`; })}</div>`}${go(T('All {0} paths', PATHS.length), '', '#/paths')}</section></div>
-<div>${(walk.canWalk || walks.length > 0) && h`<section class="walks"><header><h2>${T('Walks')}</h2>${walk.canWalk && h`<a class="btn" href="#/walk" data-do="walk">${walk.live ? T('Back to your walk') : T('Start a walk')}</a>`}</header>${walks.slice(0, 3).map(walkRow)}${walks.length > 3 && go(T('All {0} walks', walks.length), '', '#/walks')}</section>`}
-<section class="bosses"><h2>${beaten === 1 ? T('1 boss beaten') : T('{0} bosses beaten', beaten)}</h2>${fast && h`<div class="row"><span>${T('Fastest: {0}', T(fast[0]))}</span><b>${best(fast[1].best)}</b></div>`}${go(T('Boss hours'), hours.on ? T('{0} to {1}', hourText(hours.from), hourText(hours.to)) : T('Off'), '#/settings')}${go(T('Days without'), '', '#/clean')}</section></div>`);
+  return page('level', { tab: 'level', title: T('Level {0}', s.level), sub: h`${roll(num(xpAt(s.level + 1) - s.xp))} ${T('XP to level {0}', s.level + 1)}`, side: !wide() && h`<a class="icon" href="#/settings" aria-label="${T('Settings')}">${ICON.settings}</a>`, stage: levelStage() }, h`
+<section class="stats"><h2>${top === lv[low[0]] ? T('Your body') : helper ? T('{0} is behind. {1} trains it', T(low[1]), helper.name) : T('{0} is behind. No habit trains it yet', T(low[1]))}</h2>
+<dl class="mind">${mind.map(([k, name]) => h`<div style="--w: ${(lv[k] / best).toFixed(3)}"><dt>${T(name)}</dt><dd>${roll(lv[k])}</dd></div>`)}</dl></section>
+<section class="paths"><h2>${mine.length ? T('Next step on each path') : T('Skill paths')}</h2>${mine.map(p => { const [name, goal] = nextStep(p); return h`<a class="skill" href="#/path/${p.id}" data-k="${p.id}"><span><b>${T(name)}</b><small>${T(goal)}</small></span>${steps(p)}</a>`; })}${go(T('All {0} paths', PATHS.length), '', '#/paths')}</section>
+${(walk.canWalk || walks.length > 0) && h`<section class="walks"><header><h2>${T('Walks')}</h2>${walk.canWalk && h`<a class="btn" href="#/walk" data-do="walk">${walk.live ? T('Back to your walk') : T('Start a walk')}</a>`}</header>${walks.slice(0, 3).map(walkRow)}${walks.length > 3 && go(T('All {0} walks', walks.length), '', '#/walks')}</section>`}
+<section class="bosses"><h2>${beaten === 1 ? T('1 boss beaten') : T('{0} bosses beaten', beaten)}</h2>${fast && h`<div class="row"><span>${T('Fastest: {0}', T(fast[0]))}</span><b>${fastest(fast[1].best)}</b></div>`}${go(T('Boss hours'), hours.on ? T('{0} to {1}', hourText(hours.from), hourText(hours.to)) : T('Off'), '#/settings')}${go(T('Days without'), '', '#/clean')}</section>`);
 }
 
 export function pathPage(p) {
-  const k = (D.player.skills || {})[p.id] || {}, at = k.at || [], n = at.length, first = p.after && PATHS.find(x => x.id === p.after[0]);
-  return page('path', { back: ['level', T('Level')], title: T(p.name), sub: first && T('Easier after {0}, step {1}', T(first.name), p.after[1]) }, h`
-<section class="track">${p.steps.map(([name, goal, how], i) => h`<div class="lane step${i > n && h` later`}" data-k="${i}"><span class="n" aria-hidden="true">${i + 1}</span><details class="name"${i === n && h` open`}><summary><span>${T(name)}</span><small>${T(goal)}</small></summary><p>${T(how)}</p></details><button class="cell" data-do="learn" data-id="${p.id}" data-v="${i}" aria-pressed="${yn(i < n)}" aria-label="${T(name)}"${(i > n || i < n - 1) && h` disabled`}><span class="fill" style="scale: ${i < n ? 1 : 0} 1"></span>${i < n ? h`<b>${dateText(at[i], { day: 'numeric', month: 'short' })}</b>` : i === n && h`<small>${T('Did it')}</small>`}</button></div>`)}</section>
+  const k = (D.player.skills || {})[p.id] || {}, at = k.at || [], n = at.length, first = p.after && PATHS.find(x => x.id === p.after[0]), zone = STAT_ZONE[Object.keys(p.st)[0]];
+  return page('path', { back: ['level', T('Level')], title: T(p.name), sub: first ? T('Easier after {0}, step {1}', T(first.name), p.after[1]) : T('{0} of {1} steps learned', n, p.steps.length),
+    stage: stage({ page: 'path' + p.id, focus: zone, side: 'r', move: moveOf(p.name), lit: { [zone]: +(n / p.steps.length).toFixed(3) }, ring: [n / p.steps.length, p.steps.length] }, '') }, h`
+<ol class="ladder">${p.steps.map(([name, goal, how], i) => h`<li class="${i < n ? 'done' : i === n ? 'next' : 'later'}" data-k="${i}"><details name="steps"${i === n && h` open`}><summary><b>${T(name)}</b><small>${T(goal)}</small></summary><p>${T(how)}</p></details><button class="learn" data-do="learn" data-id="${p.id}" data-v="${i}" aria-pressed="${yn(i < n)}" aria-label="${T(name)}"${(i > n || i < n - 1) && h` disabled`}>${i < n ? dateText(at[i], { day: 'numeric', month: 'short' }) : i === n && T('Did it')}</button></li>`)}</ol>
 <section class="rows">${flip(T('Show it on the Level page'), follows(k), 'follow', p.id)}</section>`);
 }
-export const pathsPage = () => page('path', { back: ['level', T('Level')], title: T('Skill paths') }, h`<section class="track">${PATHS.map(p => h`<a class="lane" href="#/path/${p.id}"><span class="name"><span>${T(p.name)}</span><small>${nextStep(p) ? T('Next: {0}', T(nextStep(p)[0])) : T('Path finished')}</small></span>${steps(p)}</a>`)}</section>`);
+export const pathsPage = () => page('paths', { back: ['level', T('Level')], title: T('Skill paths') }, h`<section>${PATHS.map(p => h`<a class="skill" href="#/path/${p.id}" data-k="${p.id}"><span><b>${T(p.name)}</b><small>${nextStep(p) ? T('Next: {0}', T(nextStep(p)[0])) : T('Path finished')}</small></span>${steps(p)}</a>`)}</section>`);
 
 // ── Walks ──
 const three = (...a) => h`<dl class="three">${a.map(([v, name]) => h`<div><dd>${v}</dd><dt>${name}</dt></div>`)}</dl>`;
 const pace = s => s.m >= 50 ? mmss(s.mov / s.m * 1e6) : '-';
-const map = route => route && route.length > 1 && (() => { const pts = walk.line(route, 326, 188), [a, b] = [pts.split(' ')[0], pts.split(' ').at(-1)].map(x => x.split(',')); return h`<svg class="map" role="img" aria-label="${T('Your route')}" viewBox="-16 -16 358 220"><polyline points="${pts}"/><circle cx="${a[0]}" cy="${a[1]}" r="5"/><circle class="end" cx="${b[0]}" cy="${b[1]}" r="7"/></svg>`; })();
+const map = route => route && route.length > 1 && (() => { const pts = walk.line(route, 326, 188), [a, b] = [pts.split(' ')[0], pts.split(' ').at(-1)].map(x => x.split(',')); return h`<svg class="map" role="img" aria-label="${T('Your route')}" viewBox="-16 -16 358 220"><polyline points="${pts}" pathLength="1"/><circle cx="${a[0]}" cy="${a[1]}" r="5"/><circle class="end" cx="${b[0]}" cy="${b[1]}" r="7"/></svg>`; })();
 export function livePage() {
   const s = walk.now();
-  return page('walk', { back: ['level', T('Level')], title: T('Walk') }, h`<p class="km"><b>${(s.m / 1000).toFixed(2)}</b> ${T('km')}</p>${three([mmss(s.secs * 1000), T('time')], [pace(s), T('per km')], [num(s.steps), T('steps')])}
+  return page('walk', { back: ['level', T('Level')], title: T('Walk'), stage: stage({ page: 'walk', move: 'walk', loop: true, side: 'r', lit: { feet: 1, calves: 1, thighs: 1 }, ring: [s.m % 1000 / 1000, 1] }, '') }, h`<p class="km"><b>${roll((s.m / 1000).toFixed(2))}</b> ${T('km')}</p>${three([mmss(s.secs * 1000), T('time')], [pace(s), T('per km')], [roll(num(s.steps)), T('steps')])}
 ${map(walk.live.route) || h`<p class="hint">${walk.live.gps ? T('Waiting for GPS. It works best outside.') : T('Allow location and your route shows up here.')}</p>`}
 <p class="hint">${T('It keeps going with the screen off.')}</p><button class="btn big" data-do="endWalk">${T('End walk')}</button>`);
 }
@@ -196,9 +219,10 @@ export const walksPage = () => { const w = [...(D.player.walks || [])].reverse()
 // ── The boss ──
 export function bossPage() {
   const day = today(), P = D.player, b = boss(P, day), hours = bossHours(P), back = h`<a class="btn big" href="#/" data-do="back">${T('Back to today')}</a>`;
-  if (b && b.state === 'won') { const xp = (P.bonus || []).findLast(x => x.d === day && x.k === 'dboss'); return h`<main class="boss won" data-k="won"><p>${T('{0} beaten', T(b.name))}</p><h1>${T('+{0} XP {1}', xp ? xp.xp : bossXP(b, score(D, day).level), T(STATS.find(s => s[0] === b.stat)[1]))}</h1><div class="clock"><b>${mmss(b.won - b.at)}</b></div>${back}</main>`; }
-  if (b && b.state === 'on') return h`<main class="boss" data-k="on"><p>${T(b.name)}</p><h1 class="${T(b.task).length > 24 ? 'long' : ''}">${T('{0} before it stops', T(b.task))}</h1><div class="clock"><b role="timer" data-until="${b.until}">${mmss(b.until - Date.now())}</b></div><button class="btn big" data-do="winBoss">${T('Done, stop the clock')}</button><button class="plain" data-do="skipBoss">${T('Not today')}</button></main>`;
-  return h`<main class="boss won" data-k="none"><p>${T('Daily boss')}</p><h1 class="long">${!b ? T('Boss alarms are off') : b.state === 'gone' ? T('{0} got away. A new one comes tomorrow', T(b.name)) : T('It comes between {0} and {1}', hourText(hours.from), hourText(hours.to))}</h1><div class="clock"></div>${back}</main>`;
+  const show = (state, scene, top, rest) => h`<div class="page boss ${state}" data-k="#/boss"><main class="boss" data-k="${state}" tabindex="-1">${top}${stage({ page: 'boss' + state, side: 'r', ...scene }, '')}${rest}</main></div>`;
+  if (b && b.state === 'won') { const xp = (P.bonus || []).findLast(x => x.d === day && x.k === 'dboss'); return show('won', { lit: Object.fromEntries(Object.keys(ZONES).map(z => [z, 1])), ring: [1, 1], cheer: true }, h`<p>${T('{0} beaten', T(b.name))}</p><h1>${T('+{0} XP {1}', xp ? xp.xp : bossXP(b, score(D, day).level), T(STATS.find(s => s[0] === b.stat)[1]))}</h1>`, h`<b class="clock">${mmss(b.won - b.at)}</b>${back}`); }
+  if (b && b.state === 'on') { const zone = STAT_ZONE[b.stat]; return show('on', { move: moveOf(b.task), loop: true, beat: zone, lit: { [zone]: 1 }, ring: [+((b.until - Date.now()) / (b.until - b.at)).toFixed(3), 1] }, h`<p>${T(b.name)}</p><h1>${T('{0} before it stops', T(b.task))}</h1>`, h`<b class="clock" role="timer" data-until="${b.until}">${mmss(b.until - Date.now())}</b><button class="btn big" data-do="winBoss">${T('Done, stop the clock')}</button><button class="plain" data-do="skipBoss">${T('Not today')}</button>`); }
+  return show('none', { lit: {}, ring: [0, 1] }, h`<p>${T('Daily boss')}</p><h1>${!b ? T('Boss alarms are off') : b.state === 'gone' ? T('{0} got away. A new one comes tomorrow', T(b.name)) : T('It comes between {0} and {1}', hourText(hours.from), hourText(hours.to))}</h1>`, back);
 }
 
 // ── Gwen ──
@@ -209,16 +233,18 @@ function sent(f) {
   return h`<a class="file" href="${url}" target="_blank" rel="noopener">${/^image\/(png|jpeg|gif|webp)$/.test(f.type) ? h`<img src="${url}" alt="${f.name}">` : h`<b>${f.name}</b> ${size}`}</a>`;
 }
 export function gwenPage() {
-  const { chat, talk } = gwen, day = today(), ready = gwen.hasKit() || pcUrl() || EXE, all = lanes(D);
+  const { chat, talk } = gwen, day = today(), ready = gwen.hasKit() || pcUrl() || EXE;
   return page('gwen', { tab: 'gwen', title: 'Gwen', side: N && h`<button class="hey" data-do="hey" aria-pressed="${yn(N.heyGwenOn())}">${N.heyGwenOn() ? T('Hey Gwen is on') : T('Hey Gwen is off')}</button>` }, h`
 <section class="chat" aria-label="${T('Chat')}">${!chat.length && h`<p class="hint">${ready ? T('Tell her what you did, or ask her to remind you of something.') : T('Gwen lives on your PC. Add its address in Settings, or a Claude key and she answers without it.')}</p>`}
-${chat.map((m, i) => m.role === 'user' ? h`<p class="me" data-k="m${i}">${m.content}</p>` : h`<div class="her${m.error && h` error`}" data-k="m${i}">${(!m.file || m.content !== m.file.name) && h`<p>${rich(m.content)}</p>`}${m.file && sent(m.file)}${(m.did || []).map(x => h`<p class="hint">${x}</p>`)}${(m.show || []).map(id => { const t = D.tasks.find(x => x.id === id); return t && (t.recurring ? h`<div class="track">${lane(t, all.indexOf(t), day, 7)}</div>` : todoRow(t, day)); })}</div>`)}${talk.busy && h`<p class="hint" data-k="busy" role="status">${T('Gwen is typing')}</p>`}</section>
-${talk.voice ? h`<div class="say voice" data-k="voice"><p aria-live="polite">${talk.text || (talk.phase === 'listen' ? T('Listening') : talk.phase === 'speak' ? T('Gwen is talking') : T('Thinking'))}</p><button class="icon" data-do="talk" aria-label="${T('Stop')}">${ICON.stop}</button></div>`
+${chat.map((m, i) => m.role === 'user' ? h`<p class="me" data-k="m${i}">${m.content}</p>` : h`<div class="her${m.error && h` error`}" data-k="m${i}">${(!m.file || m.content !== m.file.name) && h`<p>${rich(m.content)}</p>`}${m.file && sent(m.file)}${(m.did || []).map(x => h`<p class="hint">${x}</p>`)}${(m.show || []).map(id => { const t = D.tasks.find(x => x.id === id); return t && (t.recurring ? habitRow(t, day) : todoRow(t, day)); })}</div>`)}${talk.busy && h`<p class="dots" data-k="busy" role="status"><span class="sr">${T('Gwen is typing')}</span><i></i><i></i><i></i></p>`}</section>
+${talk.voice ? h`<div class="say voice ${talk.phase}" data-k="voice"><i class="wave"><i></i><i></i><i></i><i></i></i><p aria-live="polite">${talk.text || (talk.phase === 'listen' ? T('Listening') : talk.phase === 'speak' ? T('Gwen is talking') : T('Thinking'))}</p><button class="icon" data-do="talk" aria-label="${T('Stop')}">${ICON.stop}</button></div>`
   : h`<form class="say field" data-k="say" data-send="ask"><label><span class="sr">${T('Message Gwen')}</span><input name="text" data-type="draft" placeholder="${T('Message Gwen')}" autocomplete="off" enterkeyhint="send" maxlength="4000"></label>${ui.draft || !gwen.canTalk ? h`<button class="icon" data-k="send" aria-label="${T('Send')}">${ICON.send}</button>` : h`<button class="icon" type="button" data-k="mic" data-do="talk" aria-label="${T('Talk to Gwen')}">${ICON.mic}</button>`}</form>`}`);
 }
 
 // ── Settings ──
-export const look = () => localStorage.getItem('dt_look') || 'auto';
+export const look = () => localStorage.getItem('dt_look') || 'dark';
+export const motion = () => localStorage.getItem('dt_motion') || 'auto';
+const seg = (label, name, now, options) => h`<div class="seg" role="group" aria-label="${label}">${options.map(([k, text]) => h`<button data-do="${name}" data-v="${k}" aria-pressed="${yn(now === k)}">${text}</button>`)}</div>`;
 function syncText() {
   if (!link.code) return T('Not connected');
   if (link.failed) return EXE ? T('Not saved yet') : T('Not answering');
@@ -228,16 +254,17 @@ function syncText() {
 export function settingsPage() {
   const alerts = { habits: true, evening: '21:00', ...read('dt_alerts', {}) }, quiet = { from: '23:00', to: '07:00', ...read('dt_quiet', {}) }, prayer = read('dt_prayer', {}), hours = bossHours(D.player), here = place(), cfg = gwen.cfg(), pc = ui.pc;
   const ring = N ? N.notifOn() : 'Notification' in window && Notification.permission === 'granted', city = here && CITIES.find(c => Math.abs(c[1] - here.lat) < .02 && Math.abs(c[2] - here.lon) < .02);
-  return page('settings', { back: ['level', T('Level')], tab: wide() && 'settings', title: T('Settings') }, h`
+  return page('settings', { back: ['level', T('Level')], tab: wide() ? 'settings' : '', title: T('Settings') }, h`
 ${group(N ? T('Alerts from this phone') : T('Alerts on this computer'), h`${!ring && ('Notification' in window || N) && tap(T('Alerts are blocked'), T('Turn on'), 'askNotif')}
 ${flip(T('Habit reminders'), alerts.habits, 'alertHabits')}
-${fold(T('What\'s still open'), alerts.evening ? clockText(alerts.evening) : T('Off'), h`<p class="hint">${T('One look in the evening at the lanes you haven\'t ticked. All done means no alert.')}</p>${input(T('Time'), 'evening', alerts.evening, 'time')}${alerts.evening && h`<button class="btn" data-do="noEvening">${T('Turn off')}</button>`}`)}
+${fold(T('What\'s still open'), alerts.evening ? clockText(alerts.evening) : T('Off'), h`<p class="hint">${T('One look in the evening at the habits you haven\'t ticked. All done means no alert.')}</p>${input(T('Time'), 'evening', alerts.evening, 'time')}${alerts.evening && h`<button class="btn" data-do="noEvening">${T('Turn off')}</button>`}`)}
 ${flip(T('Prayer times'), prayer.remind && here, 'alertPrayer')}
 ${pick(T('Prayer city'), 'city', city ? city[0] : here ? 'here' : '', [...(here ? [] : [['', T('Pick one')]]), ...CITIES.map(c => [c[0], T(c[0])]), ['here', T('Where I am')]])}
 ${fold(T('Reminders every few hours'), T('{0} to {1}', hourText(quiet.to), hourText(quiet.from)), h`<p class="hint">${T('They only ring between these times.')}</p>${input(T('From'), 'quietTo', quiet.to, 'time')}${input(T('Until'), 'quietFrom', quiet.from, 'time')}`)}
 ${fold(T('Boss hours'), hours.on ? T('{0} to {1}', hourText(hours.from), hourText(hours.to)) : T('Off'), h`<p class="hint">${T('One boss a day comes at a surprise time in these hours.')}</p>${flip(T('Daily boss'), hours.on, 'bossOn')}${hours.on && h`${input(T('From'), 'bossFrom', hours.from, 'time')}${input(T('Until'), 'bossTo', hours.to, 'time')}`}`)}
 ${ring && tap(T('Send a test alert'), T('Try it'), 'testAlert')}`, !N && (EXE ? T('They pop up while the PC is on. Your phone rings by itself.') : T('They pop up while DayTrack is open. Your phone rings by itself.')))}
-${group(T('Look'), h`<div class="seg" role="group" aria-label="${T('Look')}">${[['auto', T('Auto')], ['light', T('Light')], ['dark', T('Dark')]].map(([k, name]) => h`<button data-do="look" data-v="${k}" aria-pressed="${yn(look() === k)}">${name}</button>`)}</div>${pick(T('Language'), 'lang', isAr() ? 'ar' : 'en', [['en', 'English'], ['ar', 'العربية']])}`)}
+${group(T('Look'), h`${seg(T('Look'), 'look', look(), [['dark', T('Dark')], ['light', T('Light')], ['auto', T('Auto')]])}${pick(T('Language'), 'lang', isAr() ? 'ar' : 'en', [['en', 'English'], ['ar', 'العربية']])}`)}
+${group(T('Animations'), seg(T('Animations'), 'motion', motion(), [['on', T('On')], ['less', T('Reduced')], ['auto', T('Follow system')]]), motion() === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches && T('Animations are turned off on this device. Tap On to see them here.'))}
 ${group('Gwen', h`${N && flip('Hey Gwen', N.heyGwenOn(), 'hey')}${!EXE && fold(T('Claude key'), gwen.hasKit() ? T('Saved') : T('None'), h`<p class="hint">${T('With a key from console.anthropic.com she answers when your PC is off. It stays on this device.')}</p><form class="field" data-send="claudeKey"><label><span class="sr">${T('Claude key')}</span><input name="key" type="password" placeholder="sk-ant-…" autocomplete="off"></label><button class="icon" aria-label="${T('Save')}">${ICON.check}</button></form>`)}${fold(T('Clear the chat'), '', h`<p class="hint">${T('This deletes the messages on this device.')}</p><button class="btn warn" data-do="clearChat">${T('Clear the chat')}</button>`)}`)}
 ${group(T('Your data'), h`${fold(EXE ? T('Your phone') : T('Your PC'), syncText(), h`${!EXE && input(T('PC address'), 'pc', cfg.pc, 'url', h` placeholder="https://…" autocapitalize="off" spellcheck="false"`)}${input(T('Gwen\'s key'), 'gwenKey', cfg.key, 'password', h` autocomplete="off"`)}
 ${link.code ? h`<div class="btns"><button class="btn" data-do="syncNow">${T('Sync now')}</button><button class="btn" data-do="copyCode">${T('Copy the sync code')}</button><button class="btn" data-do="stopSync">${T('Stop syncing')}</button></div>` : h`<p class="hint">${T('Paste the sync code from your other device, or start with this one.')}</p><form class="field" data-send="join"><label><span class="sr">${T('Sync code')}</span><input name="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T('Sync code')}"></label><button class="icon" aria-label="${T('Connect')}">${ICON.check}</button></form><button class="btn" data-do="startSync">${T('Start here')}</button>`}
@@ -252,4 +279,4 @@ ${ui.build > 0 && tap(T('Version'), ui.update > ui.build ? T('Update to {0}', ui
 export const cleanPage = () => page('clean', { back: ['level', T('Level')], title: T('Days without') }, h`<section class="rows">${(D.player.quits || []).map(q => { const n = cleanRun(q, today()); return h`<details class="row" name="rows" data-k="${q.id}"><summary><span>${q.name}</span><b>${n}</b></summary><div class="in"><p class="hint">${T('Counting since {0}. A slip starts the count again, the days before it keep their XP.', dayText(q.from))}</p><div class="btns"><button class="btn" data-do="slip" data-id="${q.id}">${T('I slipped today')}</button><button class="btn warn" data-do="dropQuit" data-id="${q.id}">${T('Stop counting')}</button></div></div></details>`; })}</section>
 <form class="field" data-k="quit" data-send="quit"><label><span class="sr">${T('What are you staying away from?')}</span><input name="name" placeholder="${T('Add: sugar')}" autocomplete="off" maxlength="60"></label><button class="icon" aria-label="${T('Add')}">${ICON.check}</button></form>`);
 
-export const lockPage = () => h`<main class="locked" data-k="locked"><h1>DayTrack</h1><button class="btn big" data-do="unlock">${T('Unlock')}</button></main>`;
+export const lockPage = () => h`<main class="locked page" data-k="locked"><h1>DayTrack</h1><button class="btn big" data-do="unlock">${T('Unlock')}</button></main>`;

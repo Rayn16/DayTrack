@@ -1,5 +1,5 @@
 // The rules of the app, with no page and no storage in here, so test.mjs can run them in Node.
-import { RULES, PATHS, BOSSES } from './data.js';
+import { BOSSES, DOES, PATHS, RULES, SPOTS, STAT_ZONE, ZONES } from './data.js';
 
 // ── Days ──
 const p2 = n => String(n).padStart(2, '0');
@@ -51,8 +51,8 @@ function cleanTask(t) {
   return c;
 }
 
-// ── Habits (lanes) and to-dos ──
-export const lanes = D => D.tasks.filter(t => t.recurring);
+// ── Habits and to-dos ──
+export const habits = D => D.tasks.filter(t => t.recurring);
 export const todos = D => D.tasks.filter(t => !t.recurring);
 export const isOn = (t, day) => !t.days.length || t.days.includes(dow(day));
 export const did = (t, day) => t.done.includes(day);
@@ -78,25 +78,11 @@ export function setAmount(D, t, day, n, now = Date.now()) {
   if (did(t, day)) tick(D, t, day, false, now);
   t.counts = { ...t.counts, [day]: n };
 }
-// A full day = every lane that was on that day is done. To-dos don't count: they come and go.
+// A full day = every habit that was on that day is done. To-dos don't count: they come and go.
 export function settle(D, day) {
-  const L = lanes(D).filter(t => isOn(t, day) && (t.createdAt || '') <= day);
+  const L = habits(D).filter(t => isOn(t, day) && (t.createdAt || '') <= day);
   const full = L.length > 0 && L.every(t => did(t, day));
   if (full !== D.completedDays.includes(day)) D.completedDays = full ? [...D.completedDays, day] : D.completedDays.filter(d => d !== day);
-}
-
-// The painted bars of a lane for the n days before `end`, as grid columns {a, b}. Days in a row are one bar, and a bar
-// that reaches yesterday runs on into today's cell once today is done. A day off between two done days gets a thin line.
-export function bars(t, end, n) {
-  const s = [], out = [];
-  for (let i = n; i >= 0; i--) { const d = plus(end, -i); s.push(did(t, d) ? 2 : i && !isOn(t, d) ? 1 : 0); }
-  for (let a = 0; a < s.length;) {
-    let b = a; while (b < s.length && s[b] === s[a]) b++;
-    if (s[a] === 2 && a < n) out.push({ a: a + 1, b: b + 1 });
-    if (s[a] === 1 && s[a - 1] === 2 && s[b] === 2) out.push({ a: a + 1, b: b === n ? b + 2 : b + 1, thin: true });
-    a = b;
-  }
-  return out;
 }
 
 export function newTask(o, now = new Date()) {
@@ -117,6 +103,29 @@ export function statsOf(t) {
   const out = {}, text = `${t.name} ${(t.count && t.count.unit) || ''}`;
   for (const [re, w] of RULES) if (re.test(text)) for (const k in w) out[k] = Math.max(out[k] || 0, w[k]);
   return Object.keys(out).length ? out : { discipline: 1 };
+}
+// The part of the body a habit lights up, and what the body does on its page
+export function zoneOf(t) {
+  const w = statsOf(t), top = Object.keys(w).reduce((a, b) => w[b] > w[a] ? b : a);
+  return !(t.stats && t.stats.length) && (SPOTS.find(([re]) => re.test(t.name)) || [])[1] || STAT_ZONE[top];
+}
+export const moveOf = name => (DOES.find(([re]) => re.test(name)) || [])[1] || '';
+// Places for the labels around the body: left or right, and a height from 0 to 1. Each one near its part, none on top of another.
+// room: the share of the height one label takes.
+export function around(zones, room = .23) {
+  const all = zones.map((zone, i) => ({ zone, i, at: .385 + (ZONES[zone].spot[1] - 660) / 1385 })), sides = { l: [], r: [] };
+  for (const p of all) { // a part's second label goes to the other side
+    const s = ZONES[p.zone].side, o = s === 'l' ? 'r' : 'l', has = x => sides[x].filter(q => q.zone === p.zone).length;
+    p.side = has(s) > has(o) ? o : s; sides[p.side].push(p);
+  }
+  for (const [a, b] of [['l', 'r'], ['r', 'l']]) while (sides[a].length > sides[b].length + 1) { const p = sides[a].pop(); p.side = b; sides[b].push(p); }
+  for (const L of Object.values(sides)) {
+    L.sort((a, b) => a.at - b.at || a.i - b.i);
+    const step = Math.min(room, 1 / L.length);
+    L.forEach((p, i) => { p.y = Math.max(0, p.at, i ? L[i - 1].y + step : 0); });
+    for (let i = L.length; i--;) L[i].y = Math.min(L[i].y, (i === L.length - 1 ? 1 : L[i + 1].y) - step);
+  }
+  return all;
 }
 export const pathOf = t => PATHS.find(p => p.id === t.skill) || PATHS.find(p => p.re.test(t.name));
 
@@ -298,11 +307,11 @@ export function parse(text, now = new Date(), pray = null) {
 // ── The reminder plan ──
 // Everything that should ring in the next month, worked out here and handed to the phone, which rings it by itself with no PC
 // and no internet. items: key → {title, body, task?}; at: [[ms, key], …] in order.
-export function plan(D, { quiet = {}, prayer = {}, habits = true, evening = '21:00', t = s => s, time = x => x } = {}, now = Date.now(), days = 30) {
+export function plan(D, { quiet = {}, prayer = {}, habits: ring = true, evening = '21:00', t = s => s, time = x => x } = {}, now = Date.now(), days = 30) {
   const items = {}, at = [], day0 = ymd(new Date(now)), wake = mins(quiet.to || '07:00'), sleep = mins(quiet.from || '23:00'), end = sleep > wake ? sleep : 1440;
   const put = (day, min, key) => { const ms = stamp(day, min); if (ms > now) at.push([ms, key]); };
   const all = Array.from({ length: days }, (_, i) => plus(day0, i));
-  if (habits) for (const x of D.tasks) {
+  if (ring) for (const x of D.tasks) {
     const r = x.reminder;
     if (!r || (!x.recurring && x.done.length)) continue;
     const early = +r.before || 0, say = x.recurring ? t('Still open today') : !early ? t('It\'s time') : early > mins(r.time) ? t('Tomorrow at {0}', time(r.time)) : t('Today at {0}', time(r.time));
@@ -313,8 +322,8 @@ export function plan(D, { quiet = {}, prayer = {}, habits = true, evening = '21:
       else put(day, mins(r.time) - (x.recurring ? 0 : early), x.id);
     }
   }
-  // One look at the lanes in the evening. The phone fills in which ones are still open, or stays quiet when none are.
-  if (evening && lanes(D).length) { items.open = { title: t('Still open today'), body: '', open: true }; all.forEach(day => put(day, mins(evening), 'open')); }
+  // One look at the habits in the evening. The phone fills in which ones are still open, or stays quiet when none are.
+  if (evening && habits(D).length) { items.open = { title: t('Still open today'), body: '', open: true }; all.forEach(day => put(day, mins(evening), 'open')); }
   if (prayer.remind && prayer.loc) for (const day of all) for (const p of prayers(day, prayer.loc.lat, prayer.loc.lon)) {
     items['p' + p.name] = { title: t(p.name), body: t('Time to pray'), prayer: true }; put(day, p.min, 'p' + p.name);
   }

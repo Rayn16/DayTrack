@@ -66,12 +66,12 @@ public class PhoneTest {
 
     private static JSONArray when(String time, String id) { return new JSONArray().put(at(time)).put(id); }
 
-    private static JSONObject lane(String id, String name, String done) throws Exception {
+    private static JSONObject habit(String id, String name, String done) throws Exception {
         return new JSONObject().put("id", id).put("name", name).put("days", new JSONArray()).put("done", done).put("share", done.isEmpty() ? 0 : 1);
     }
 
     private void plan() throws Exception {
-        Phone.prefs(c).edit().putString("widget", new JSONObject().put("day", "2026-12-29").put("lanes", new JSONArray().put(lane("run", "Run", "")).put(lane("read", "Read", "9:02"))).toString()).apply();
+        Phone.prefs(c).edit().putString("widget", new JSONObject().put("day", "2026-12-29").put("habits", new JSONArray().put(habit("run", "Run", "")).put(habit("read", "Read", "9:02"))).toString()).apply();
         Reminders.set(c, new JSONObject().put("items", new JSONObject()
                 .put("run", item("Run", "Still open today", "task")).put("dentist", item("Dentist", "It's time", "task", "once"))
                 .put("pAsr", item("Asr", "Time to pray", "prayer")).put("open", item("Still open today", "", "open")))
@@ -97,7 +97,7 @@ public class PhoneTest {
         throw new AssertionError(title + " has no " + button);
     }
 
-    private JSONObject lane(int i) { return Phone.object(c, "widget").optJSONArray("lanes").optJSONObject(i); }
+    private JSONObject habit(int i) { return Phone.object(c, "widget").optJSONArray("habits").optJSONObject(i); }
 
     @Test
     public void ringsByItself() throws Exception {
@@ -107,8 +107,8 @@ public class PhoneTest {
         until("2026-12-29T16:00"); press("Dentist", "10 min"); assertFalse(shade().containsKey("Dentist"));
         until("2026-12-29T16:09"); assertFalse(shade().containsKey("Dentist"));
         until("2026-12-29T16:10"); press("Dentist", "Tomorrow"); assertFalse(shade().containsKey("Dentist"));
-        until("2026-12-29T17:30"); assertEquals(2, find("Run").actions.length); press("Run", "Done"); assertEquals("5:30", lane(0).optString("done"));
-        until("2026-12-29T21:00"); assertFalse("every lane is done", shade().containsKey("Still open today"));
+        until("2026-12-29T17:30"); assertEquals(2, find("Run").actions.length); press("Run", "Done"); assertEquals("5:30", habit(0).optString("done"));
+        until("2026-12-29T21:00"); assertFalse("every habit is done", shade().containsKey("Still open today"));
         until("2026-12-30T15:59"); assertFalse(shade().containsKey("Dentist"));
         until("2026-12-30T16:00"); press("Dentist", "Done");
         until("2026-12-30T21:00"); assertEquals("a new day", "Run, Read", shade().get("Still open today"));
@@ -158,16 +158,16 @@ public class PhoneTest {
     public void tickOnTheWidget() throws Exception {
         plan();
         DayWidget.refresh(c);
-        ViewGroup lanes = widget().findViewById(R.id.lanes);
-        assertEquals(2, lanes.getChildCount());
-        lanes.getChildAt(0).performClick(); shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("2:21", lane(0).optString("done"));
-        assertEquals("2:21", ((TextView) ((ViewGroup) widget().findViewById(R.id.lanes)).getChildAt(0).findViewById(R.id.at)).getText().toString());
-        ((ViewGroup) widget().findViewById(R.id.lanes)).getChildAt(0).performClick(); shadowOf(Looper.getMainLooper()).idle();
-        assertEquals("a second tap takes it back", "", lane(0).optString("done"));
+        ViewGroup habits = widget().findViewById(R.id.habits);
+        assertEquals(2, habits.getChildCount());
+        habits.getChildAt(0).performClick(); shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("2:21", habit(0).optString("done"));
+        assertEquals("2:21", ((TextView) ((ViewGroup) widget().findViewById(R.id.habits)).getChildAt(0).findViewById(R.id.at)).getText().toString());
+        ((ViewGroup) widget().findViewById(R.id.habits)).getChildAt(0).performClick(); shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("a second tap takes it back", "", habit(0).optString("done"));
         assertEquals("[done run 2026-12-29 1, undo run 2026-12-29 1]", said());
         until("2026-12-30T00:01"); // midnight draws it again
-        assertEquals("", ((TextView) ((ViewGroup) widget().findViewById(R.id.lanes)).getChildAt(1).findViewById(R.id.at)).getText().toString());
+        assertEquals("", ((TextView) ((ViewGroup) widget().findViewById(R.id.habits)).getChildAt(1).findViewById(R.id.at)).getText().toString());
     }
 
     @Test
