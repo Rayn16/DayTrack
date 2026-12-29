@@ -387,7 +387,7 @@ dialog .btn:not(.main) { background: var(--off); }
   .tag { width: 218px; margin-top: 24px; --edge: 28px; }
   .tag b { font-size: 18px; line-height: 24px; }
   .tag .strip i:nth-child(7n + 8) { margin-inline-start: 5px; }
-  .tag .open { top: 4px; width: auto; height: 24px; clip-path: none; font-size: 14px; line-height: 24px; color: var(--sub); opacity: 0; transition: opacity .15s; text-decoration: underline; text-underline-offset: 3px; }
+  .tag .open { top: 4px; width: auto; height: 24px; padding-inline: 6px; background: var(--page); clip-path: none; font-size: 14px; line-height: 24px; color: var(--sub); opacity: 0; transition: opacity .15s; text-decoration: underline; text-underline-offset: 3px; }
   .tag.l .open { right: 0; } .tag.r .open { left: 0; }
   .tag:hover .open, .tag .open:focus-visible { position: absolute; opacity: 1; }
   .tag em { font-size: 32px; line-height: 36px; }
@@ -402,8 +402,8 @@ dialog .btn:not(.main) { background: var(--off); }
   #say { bottom: 24px; }
   .locked { grid-column: 1 / -1; }
 }
-@media (min-width: 900px) and (max-width: 1599px) { .tag { width: 150px; } .tag .strip i:nth-last-child(n + 16) { display: none; } } /* 4 weeks, 2 weeks, 1 week: what fits next to the body */
-@media (min-width: 900px) and (max-width: 1239px) { .tag { width: 112px; } .tag .strip i:nth-last-child(n + 9) { display: none; } }
+@media (min-width: 900px) and (max-width: 1599px) { .tag { width: 150px; } .tag .strip i:nth-last-child(n + 16) { display: none; } .tag .strip i:nth-child(15) { margin: 0; } } /* 4 weeks, 2 weeks, 1 week: what fits next to the body */
+@media (min-width: 900px) and (max-width: 1239px) { .tag { width: 112px; } .tag .strip i:nth-last-child(n + 9) { display: none; } .tag .strip i:nth-child(22) { margin: 0; } }
 @media (hover: hover) {
   nav a:hover { color: var(--ink); }
   .todo a:hover > span, .skill:hover b, .walk-row:hover span:first-child, a.row:hover > span:first-child, .back:hover { text-decoration: underline; text-underline-offset: 4px; }
