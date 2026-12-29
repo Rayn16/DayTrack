@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "web/ar.js": {
-    "mtime": 1798549734.0643942,
-    "seen": 1798549766.427879,
-    "ast_hash": "cc63da9ba20474c3a1b1a197abfc5b79",
+    "mtime": 1798549868.2213466,
+    "seen": 1798549893.6986656,
+    "ast_hash": "86fe947d0ba4e2cd01dea688532f0977",
     "semantic_hash": ""
   },
   "web/core.js": {
@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "web/screens.js": {
-    "mtime": 1798549734.0623665,
-    "seen": 1798549766.427888,
-    "ast_hash": "2e38a0c58b700e35b8adeffeb8727a8f",
+    "mtime": 1798549868.2208948,
+    "seen": 1798549893.6986756,
+    "ast_hash": "d384a008c819d2aff0bf2f72ad4a531c",
     "semantic_hash": ""
   },
   "web/store.js": {
@@ -288,9 +288,9 @@
     "semantic_hash": ""
   },
   "web/figure.js": {
-    "mtime": 1798549536.7839816,
-    "seen": 1798549627.248222,
-    "ast_hash": "405cb9e70a3c48693b28e67e9b30305e",
+    "mtime": 1798549892.173393,
+    "seen": 1798549893.6986704,
+    "ast_hash": "1dd3c92e9007441e46cf356f18fe9039",
     "semantic_hash": ""
   },
   "figure/make.html": {

@@ -88,7 +88,7 @@ export default {
   '{0} of {1} steps learned': '{0} من {1} خطوات متقنة',
   'XP to level {0}': 'نقطة إلى المستوى {0}',
   'Your body': 'جسمك',
-  '{0} is behind. {1} trains it': '{0}: الأقل مستوى. تدرّبه عادة {1}',
+  '{0} is behind. Train it with {1}': '{0}: الأقل مستوى. تدرّبه عادة {1}',
   '{0} is behind. No habit trains it yet': '{0}: الأقل مستوى، ولا توجد عادة تدرّبه',
   'Next step on each path': 'الخطوة التالية في كل مسار',
   'Skill paths': 'مسارات المهارات',

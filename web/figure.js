@@ -86,7 +86,7 @@ function floor(low) { // hands and toes on the floor, chest going down to it
 export const MOVES = {
   walk: { sec: 1.15, see: [.75, 660, 1385, 760], at: t => ({ ...stride(t, .46, .85, .4, .3), down: 10 - 12 * Math.abs(Math.sin(t * TAU)) }) },
   run: { sec: .72, see: [.85, 660, 1420, 900], at: t => ({ ...stride(t, .85, 1.5, .85, 1.6), lean: .16, down: -26 * Math.abs(Math.cos(t * TAU)) }) },
-  squat: { sec: 2.2, see: [.8, 700, 1385, 900], at: t => { const c = down(t); return { ...crouch(1.75 * c, 2.15 * c), lean: .62 * c, arms: both([1.9 * c, -.2 * c, 0, 0]) }; } },
+  squat: { sec: 2.2, see: [.8, 700, 1500, 900], at: t => { const c = down(t); return { ...crouch(1.75 * c, 2.15 * c), lean: .62 * c, arms: both([1.9 * c, -.2 * c, 0, 0]) }; } },
   pushup: { sec: 2, see: [1, 1000, 760, 1330, .3], at: t => floor(down(t)) },
   plank: { sec: 3, see: [1, 1000, 760, 1330, .35], at: t => { const f = floor(.62 + .015 * Math.sin(t * TAU * 5)); return f; } },
   pullup: { sec: 2.4, bar: 78, see: [Math.PI - .3, 700, 1500, 760], at: t => { const c = down(t); return { arms: both([.12, mix(2.72, 1.05, c), .1, mix(.12, 1.95, c)]), legs: both([.18, .7 + .2 * c]), down: mix(120, -110, c) }; } },
@@ -164,6 +164,7 @@ function frameTo(jump) {
   for (const n in go) jump ? cam[n].set(go[n]) : cam[n].to = go[n];
   jump ? hoop.r.set(340 * k) : hoop.r.to = 340 * k;
 }
+const spread = el => { let x = 0, y = 0; for (let e = el; e && e !== stage; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } return { left: x, right: x + el.offsetWidth, middle: y + el.offsetHeight / 2 }; }; // where it will stand, also while it still slides in
 function measure() { // the canvas, and where each label's line starts
   const box = stage.getBoundingClientRect(), c = canvas.getBoundingClientRect(), w = c.width, h = Math.max(innerHeight, Math.ceil(box.bottom - c.top) + 8), d = Math.min(2.5, devicePixelRatio || 1), size = [box.left - c.left, box.top - c.top, box.width, box.height].join();
   if (w !== W || h !== H || d !== dpr) { W = w; H = h; dpr = d; canvas.width = W * d; canvas.height = H * d; canvas.style.height = H + 'px'; }
@@ -172,10 +173,10 @@ function measure() { // the canvas, and where each label's line starts
   if (svg && tags.length !== svg.childElementCount) svg.replaceChildren(...tags.map(() => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.innerHTML = '<path class="gap"/><path class="w" pathLength="1"/><path class="go" pathLength="1"/><circle r="3.4"/>'; return g; }));
   sides = {};
   wires = tags.map((tag, i) => {
-    const l = tag.dataset.side === 'l', n = tag.querySelector('b').getBoundingClientRect(), days = tag.querySelector('.strip')?.getBoundingClientRect() || n, g = svg.children[i], zone = tag.dataset.spot; sides[zone] = sides[zone] || tag.dataset.side;
+    const l = tag.dataset.side === 'l', n = spread(tag.querySelector('b')), days = tag.querySelector('.strip') ? spread(tag.querySelector('.strip')) : n, g = svg.children[i], zone = tag.dataset.spot; sides[zone] = sides[zone] || tag.dataset.side;
     g.classList.toggle('on', tag.classList.contains('on')); g.style.setProperty('--i', i);
-    return { zone, el: g, l, side: tag.dataset.side, spot: spotOf(zone, tag.dataset.side), x: l ? n.right - box.left + 7 : n.left - box.left - 7, y: n.top - box.top + n.height / 2 + 1,
-      bend: (l ? Math.max(n.right + 14, days.right + 6) - box.left : Math.min(n.left - 14, days.left - 6) - box.left) }; // past the days below the name, then to the body
+    return { zone, el: g, l, side: tag.dataset.side, spot: spotOf(zone, tag.dataset.side), x: l ? n.right + 7 : n.left - 7, y: n.middle + 1,
+      bend: l ? Math.max(n.right + 14, days.right + 6) : Math.min(n.left - 14, days.left - 6) }; // past the days below the name, then to the body
   });
 }
 
