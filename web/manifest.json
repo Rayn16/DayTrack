@@ -1,0 +1,13 @@
+{
+  "name": "DayTrack",
+  "short_name": "DayTrack",
+  "description": "Your habits on your own body, with your to-dos and prayer times.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c0a0a",
+  "theme_color": "#0c0a0a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

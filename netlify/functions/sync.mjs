@@ -64,7 +64,7 @@ const handler = async (event) => {
       const stored = await store.get(code, { type: 'json' });
       if (!stored || stored.updatedAt === base) { await keep(store, code, data); await store.setJSON(code, data); return json({ ok: true, data }); }  // nothing new on the server: plain save
       const hist = (await store.get('hist-' + code, { type: 'json' })) || [];
-      const b = typeof base === 'number' ? (hist.find(h => h.updatedAt === base) || null) : null;
+      const b = typeof base === 'number' && base < stored.updatedAt ? (hist.find(h => h.updatedAt === base) || null) : null;  // a stored copy from before base is an old backup: what it doesn't have wasn't deleted
       const merged = { ...merge(b, stored, data, data.updatedAt >= stored.updatedAt), updatedAt: Math.max(stored.updatedAt, data.updatedAt) + 1 };
       await keep(store, code, merged);
       await store.setJSON(code, merged);
