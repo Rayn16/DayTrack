@@ -439,6 +439,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 // ── Start ──
 document.documentElement.lang = isAr() ? 'ar' : 'en'; document.documentElement.dir = isAr() ? 'rtl' : 'ltr';
 document.documentElement.dataset.look = S.look();
+// Android makes every font bigger by the phone's own text size. The boss clock already fills the screen, so app.css takes that out again
+document.documentElement.style.setProperty('--zoom', parseFloat(getComputedStyle(document.body).fontSize) / 17);
 load(); upgrade(); arrive(); walk.resume();
 if (lockOn()) { locked = true; unlock(); }
 if (N) N.words(JSON.stringify(Object.fromEntries(PHONE.map(s => [s, T(s)]))));
