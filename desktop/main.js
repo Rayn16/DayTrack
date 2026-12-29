@@ -88,7 +88,7 @@ async function serve(req) {
   return new Response(fs.readFileSync(file), { headers: { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' } });
 }
 
-app.on('second-instance', show);
+app.on('second-instance', (_, args) => { if (!args.includes('--hidden')) show(); }); // an old second startup entry must not open the window
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => {}); // stay next to the clock
 app.whenReady().then(async () => {
@@ -102,7 +102,11 @@ app.whenReady().then(async () => {
 
   tray = new Tray(ICON); tray.setToolTip('DayTrack'); tray.on('click', show); menu();
   if (!globalShortcut.register('Control+Alt+D', togglePanel)) console.warn('Another program uses Ctrl+Alt+D');
-  if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); setTimeout(checkUpdate, 3e4); setInterval(checkUpdate, 6 * 36e5); }
+  if (app.isPackaged) {
+    // The first start adds DayTrack to the apps that start with Windows. Turned off there, it stays off.
+    if (!app.getLoginItemSettings().launchItems.length) app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] });
+    setTimeout(checkUpdate, 3e4); setInterval(checkUpdate, 6 * 36e5);
+  }
   // The note from an update only counts for five minutes, so a later start by hand always shows the window
   let hidden = process.argv.includes('--hidden');
   try { hidden = hidden || Date.now() - fs.statSync(HIDDEN).mtimeMs < 3e5; } catch (e) { /* no update */ }
