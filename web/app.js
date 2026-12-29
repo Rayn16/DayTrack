@@ -486,9 +486,8 @@ let messages = 0;
 document.addEventListener('gwen', () => { const more = gwen.chat.length + gwen.talk.busy !== messages; messages = gwen.chat.length + gwen.talk.busy; draw(); if (more) setTimeout(toEnd); });
 matchMedia('(min-width: 900px)').addEventListener('change', draw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-function setMotion() { const m = S.motion(); root.dataset.motion = m === 'less' || m === 'auto' && still.matches ? 'less' : 'on'; }
-still.addEventListener('change', () => { setMotion(); draw(); });
+function setMotion() { const m = S.motion(); root.dataset.motion = m === 'less' || m === 'auto' && S.still.matches ? 'less' : 'on'; }
+S.still.addEventListener('change', () => { setMotion(); draw(); });
 
 // ── Start ──
 root.lang = isAr() ? 'ar' : 'en'; root.dir = isAr() ? 'rtl' : 'ltr';

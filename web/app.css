@@ -160,6 +160,9 @@ nav > i::before { content: ""; display: block; width: 36px; height: 3px; margin:
 .todo > .strip { margin: 0; }
 .todo .late { color: var(--warm); font-weight: 500; }
 .note { display: block; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 10px 14px; font-size: 15px; line-height: 20px; background: var(--raised); border-radius: 10px; }
+.note.yn { display: flex; align-items: center; gap: 4px; padding-block: 0; }
+.note.yn span { flex: 1; padding-block: 10px; }
+.note.yn button { min-width: 44px; min-height: 44px; font-weight: 600; text-align: center; }
 .add { margin-top: 6px; }
 .add .hint { padding-top: 8px; }
 .field { display: flex; align-items: center; min-height: 50px; padding-inline-start: 14px; background: var(--raised); border-radius: 12px; }
