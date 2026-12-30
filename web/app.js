@@ -238,7 +238,7 @@ const act = {
   },
   lock(_, __, el) { const on = el.getAttribute('aria-checked') !== 'true'; unlock(() => { write('dt_lock', on ? 'app' : 'off'); draw(); }); }, // turning it off takes the fingerprint too
   checkUpdate() { checkUpdate(true); },
-  update() { if (N) N.update(); else { fetch('/__dt/update', { method: 'POST' }).catch(() => {}); say(T('Downloading. DayTrack restarts by itself.')); } },
+  update() { if (N) { N.update(); say(T('Downloading. Then Android asks to install it.')); } else { fetch('/__dt/update', { method: 'POST' }).catch(() => {}); say(T('Downloading. DayTrack restarts by itself.')); } },
   syncNow() { wakeSync().then(ok => say(ok ? T('Synced just now') : T('Your PC is not answering. It may be off or asleep.'))); },
   async copyCode() {
     try { if (N) N.copy(link.code); else await navigator.clipboard.writeText(link.code); } catch (e) { return say(T('Copying did not work.')); }
@@ -432,7 +432,7 @@ window.dt = {
     if (n) save();
   },
   latest: (tag, n) => { (latest[tag] || []).splice(0).forEach(ok => ok(n)); },
-  update: (state, msg) => say({ downloading: T('Downloading the update'), installing: T('Installing'), allow: T('Allow DayTrack to install updates, then tap Update again.') }[state] || msg || T('The update did not work.')),
+  notDownloaded: () => say(T('The update did not download. Your browser tries it now.')),
   speech() {}, spoken() {},
 };
 window.dtPanelShow = () => { load(); render(); toAdd(); }; // the exe shows its small window

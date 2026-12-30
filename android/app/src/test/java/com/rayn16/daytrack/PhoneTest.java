@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.app.DownloadManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.appwidget.AppWidgetManager;
@@ -30,6 +31,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlarmManager;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.time.Duration;
@@ -185,6 +187,30 @@ public class PhoneTest {
     }
 
     private static WebView web(MainActivity a) { return (WebView) ((ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0); }
+
+    @Test
+    public void getsItsUpdate() throws Exception {
+        try (ActivityController<MainActivity> a = Robolectric.buildActivity(MainActivity.class).setup()) {
+            assertNull("not finished yet", ends(a.get(), 0, DownloadManager.STATUS_RUNNING));
+            assertEquals("the browser tries", "https://github.com/Rayn16/DayTrack/releases/download/app/DayTrack.apk", ends(a.get(), 1, DownloadManager.STATUS_FAILED).getDataString());
+            Intent ask = ends(a.get(), 2, DownloadManager.STATUS_SUCCESSFUL);
+            assertEquals("content://downloads/all_downloads/2 application/vnd.android.package-archive", ask.getDataString() + " " + ask.getType());
+            assertTrue("Android's installer may read it", (ask.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+            assertEquals("a second tap drops the first download", 1, shadowOf(c.getSystemService(DownloadManager.class)).getRequestCount());
+        }
+    }
+
+    // Taps Update, and Android's downloader says how that went. What does DayTrack open?
+    private Intent ends(MainActivity a, long id, int how) throws Exception {
+        Object page = shadowOf(web(a)).getJavascriptInterface("DayTrackNative");
+        Method update = page.getClass().getMethod("update");
+        update.setAccessible(true);
+        update.invoke(page);
+        shadowOf(shadowOf(c.getSystemService(DownloadManager.class)).getRequest(id)).setStatus(how);
+        c.sendBroadcast(new Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE).putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, id));
+        shadowOf(Looper.getMainLooper()).idle();
+        return shadowOf(a).getNextStartedActivity();
+    }
 
     @Test
     public void steps() throws Exception {

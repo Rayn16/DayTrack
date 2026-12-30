@@ -2,16 +2,19 @@ package com.rayn16.daytrack;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInstaller;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.hardware.biometrics.BiometricManager;
@@ -48,9 +51,7 @@ import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -64,7 +65,7 @@ import java.util.concurrent.atomic.AtomicReference;
 // knows as window.DayTrackNative; answers come back through window.dt (both in web/app.js).
 public class MainActivity extends Activity {
     private static final String HOME = "https://appassets.androidplatform.net/", START = HOME + "assets/web/index.html";
-    private static final String RELEASES = "https://github.com/Rayn16/DayTrack/releases/";
+    private static final String RELEASES = "https://github.com/Rayn16/DayTrack/releases/", APK = RELEASES + "download/app/DayTrack.apk";
     private static final List<String> PAGES = Arrays.asList("", "gwen", "boss", "walk", "add", "wake"); // the only ones an intent can ask for, "" is Today
     private static final int MIC = 1, NOTIF = 2, CITY = 3, FILE = 4, WAKE = 5, LOCATION = 6, STEPS = 7; // what a permission or a file was asked for
 
@@ -78,7 +79,7 @@ public class MainActivity extends Activity {
     private TextToSpeech voice;
     private ValueCallback<Uri[]> file;
     private Runnable city; // answers the page's question where the phone is
-    private volatile int installing = -1;
+    private static volatile long update = -1; // its number in Android's list of downloads
     private int wakeStep = -1; // which of the settings for "Hey Gwen" comes next, -1 when it's not being set up
 
     static Intent intent(Context c, String page) { return new Intent(c, MainActivity.class).setData(Uri.fromParts("daytrack", page, null)); }
@@ -148,6 +149,7 @@ public class MainActivity extends Activity {
         String page = fresh ? page(getIntent()) : null;
         web.loadUrl(START + (page == null || page.isEmpty() ? "" : page.equals("add") ? "?add=1" : page.equals("wake") ? "?talk=1#/gwen" : "#/" + page));
         if (fresh) handle(getIntent());
+        registerReceiver(downloaded, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), RECEIVER_EXPORTED); // the downloader is another app
     }
 
     @Override
@@ -167,17 +169,13 @@ public class MainActivity extends Activity {
         return page;
     }
 
-    // Text shared from another app, or how installing an update went
+    // Text shared from another app
     private void handle(Intent i) {
         if (Intent.ACTION_SEND.equals(i.getAction())) {
             CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT), subject = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
             try { share.set(new JSONObject().put("text", text == null ? "" : text.toString()).put("subject", subject == null ? "" : subject.toString()).toString()); } catch (JSONException ignored) { }
             if (ready) js("shared()"); // a page that's starting asks for it itself
         }
-        int id = i.getIntExtra("install", -1), how = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-        if (id == -1 || id != installing) return; // only our own
-        if (how == PackageInstaller.STATUS_PENDING_USER_ACTION) start(i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class));
-        else if (how != PackageInstaller.STATUS_SUCCESS && how != PackageInstaller.STATUS_FAILURE_ABORTED) updated("error", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
     }
 
     // While DayTrack is on screen the microphone is the page's; when it's gone "Hey Gwen" listens again.
@@ -206,6 +204,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        unregisterReceiver(downloaded);
         if (speech != null) speech.destroy();
         if (voice != null) voice.shutdown();
         web.destroy();
@@ -238,8 +237,6 @@ public class MainActivity extends Activity {
     private void js(String call) { runOnUiThread(() -> { if (ready) web.evaluateJavascript("dt." + call, null); else waiting.add(call); }); }
 
     private static String quote(String s) { return s == null ? "null" : JSONObject.quote(s); }
-
-    private void updated(String state, String message) { js("update(" + quote(state) + "," + quote(message) + ")"); }
 
     private void overLock(boolean on) { setShowWhenLocked(on); setTurnScreenOn(on); }
 
@@ -295,29 +292,32 @@ public class MainActivity extends Activity {
     }
 
     // ── Updates ──
-    // Downloads the newest APK from the GitHub release and hands it to Android's installer
+    // Android's own downloader gets the newest APK: it shows how far it is, and goes on by itself after a lost connection
     private void download() {
-        PackageInstaller pi = getPackageManager().getPackageInstaller();
-        int id = -1;
+        DownloadManager dm = getSystemService(DownloadManager.class);
         try {
-            updated("downloading", null);
-            HttpURLConnection h = (HttpURLConnection) new URL(RELEASES + "download/app/DayTrack.apk").openConnection();
-            h.setConnectTimeout(15000);
-            h.setReadTimeout(60000);
-            id = pi.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
-            try (PackageInstaller.Session s = pi.openSession(id)) {
-                try (InputStream in = h.getInputStream(); OutputStream out = s.openWrite("DayTrack.apk", 0, -1)) { in.transferTo(out); s.fsync(out); }
-                updated("installing", null);
-                installing = id;
-                // Android adds the result to this intent, so it can't be immutable
-                s.commit(PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class).putExtra("install", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE).getIntentSender());
-            } finally { h.disconnect(); }
-        } catch (Exception e) {
-            if (id != -1) try { pi.abandonSession(id); } catch (RuntimeException ignored) { }
-            updated("error", null);
-        }
+            if (update != -1) dm.remove(update); // tapped again: from the start
+            update = dm.enqueue(new DownloadManager.Request(Uri.parse(APK)).setTitle("DayTrack").setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED));
+        } catch (RuntimeException e) { notDownloaded(); } // someone turned that downloader off
     }
+
+    // Then Android asks to install it. If DayTrack isn't on the screen by then, a tap on the finished download does the same.
+    // (Not with a PackageInstaller session: from Android 15 on, its answer isn't allowed to open the question.)
+    private final BroadcastReceiver downloaded = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (update == -1 || i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != update) return;
+            DownloadManager dm = getSystemService(DownloadManager.class);
+            try (Cursor d = dm.query(new DownloadManager.Query().setFilterById(update))) {
+                int how = d != null && d.moveToFirst() ? d.getInt(d.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) : 0; // 0: stopped by hand
+                Intent ask = new Intent(Intent.ACTION_VIEW).setDataAndType(dm.getUriForDownloadedFile(update), "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (how == DownloadManager.STATUS_FAILED || how == DownloadManager.STATUS_SUCCESSFUL && !start(ask)) notDownloaded();
+            }
+        }
+    };
+
+    private void notDownloaded() { js("notDownloaded()"); start(new Intent(Intent.ACTION_VIEW, Uri.parse(APK))); } // the browser may still get it
 
     // ── What the page can call. These run off the main thread. ──
     private class Bridge {
@@ -485,9 +485,6 @@ public class MainActivity extends Activity {
             }).start();
         }
 
-        @JavascriptInterface public void update() {
-            if (getPackageManager().canRequestPackageInstalls()) new Thread(MainActivity.this::download).start();
-            else { runOnUiThread(() -> settings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)); updated("allow", null); }
-        }
+        @JavascriptInterface public void update() { download(); }
     }
 }
